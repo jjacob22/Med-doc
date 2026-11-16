@@ -1,0 +1,28 @@
+# Environment variables
+.env
+.env.*
+.venv
+!.env.example
+env/
+venv/
+
+# Django
+__pycache__
+db.sqlite3
+db.sqlite3-journal
+local_settings.py
+/media/
+/staticfiles/
+*$py.class
+*.py[cod]
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
