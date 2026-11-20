@@ -15,6 +15,8 @@ class User(AbstractUser):
     phoneNumber = models.CharField(max_length=20)
     email = models.EmailField(unique=True)
 
+    def __str__(self):
+        return f"{self.first_name} {self.last_name}"
 
 # Patient subclass
 class Patient(models.Model):
@@ -29,7 +31,7 @@ class Patient(models.Model):
                                 primary_key=True, related_name="patient")
 
     def __str__(self):
-        return f"{self.user}: {self.healthcareNumber}"
+        return f"{self.user} {self.healthcareNumber}"
 
 class EmergencyContact(models.Model):
     """
@@ -93,7 +95,7 @@ class Provider(models.Model):
                                 primary_key=True, related_name='provider')
 
     def __str__(self):
-        return f"{self.user}: {self.licenceNo}"
+        return f"{self.user} {self.licenceNo}"
 
 class ProviderSpecialty(models.Model):
     """
@@ -123,3 +125,6 @@ class SystemAdmin(models.Model):
 
     user = models.OneToOneField(User, on_delete=models.CASCADE,
                                 primary_key=True, related_name="system_admin")
+
+    def __str__(self):
+        return f"{self.user} {self.accessLevel}"
