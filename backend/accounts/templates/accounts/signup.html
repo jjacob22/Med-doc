@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Med-doc Signup Page</title>
+
+    <style>
+        body {
+            margin: 0;
+            padding-top: 100px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            padding: 10px;
+            gap: 10px;
+            width: 500px;
+            top: 30px;
+        }
+
+        #content {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 100px;
+            background-color: #CCCCFF;
+        }
+
+        .header h1 {
+            padding-top: 20px;
+            margin-left: 20px;
+        }
+
+        .back-button {
+            position: absolute;
+            top: 130px;
+            left: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Med-doc</h1>
+    </div>
+
+    <a href="/" class="back-button">Back</a>
+
+    <div id="content">
+        <form method="POST" class="form-group">
+            {% csrf_token %}
+            {{ form }}
+            <button type="submit">Sign Up</button>
+        </form>
+    </div>
+
+</body>
+</html>

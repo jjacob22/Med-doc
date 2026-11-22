@@ -74,6 +74,10 @@ TEMPLATES = [
     },
 ]
 
+LOGIN_URL = "/"
+LOGIN_REDIRECT_URL = "/home"
+LOGOUT_REDIRECT_URL = "/"
+
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
