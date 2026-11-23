@@ -21,6 +21,7 @@ def signup(request):
 
     return render(request, "accounts/signup.html", {"form": form})
 
+@login_required
 def settings(request):
     return render(request, "accounts/settings.html", {})
 
