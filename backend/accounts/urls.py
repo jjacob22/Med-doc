@@ -9,5 +9,6 @@ urlpatterns = [
     path('signup/', views.signup, name='signup'),
 
     # 'home/'
-    path("", views.home, name='home')
+    path("", views.home, name='home'),
+    path("settings/", views.settings, name="settings"),
 ]
