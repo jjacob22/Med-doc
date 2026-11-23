@@ -9,6 +9,7 @@ from .forms import SignupForm
 # endpoints: login/, signup/, home/ (contains user profile), settings/, logout/
 
 def signup(request):
+    """Signup View with custom sign up form"""
     if request.method == "POST":
         form = SignupForm(request.POST)
         if form.is_valid():

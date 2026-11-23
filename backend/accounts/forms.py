@@ -1,7 +1,12 @@
+"""
+Custom User Creation Form to handle Signups with the model schemas
+django db transactions for atomic updates to the database
+    - ensures User/Patient or User/Provider have the user profile data
+"""
 from django.contrib.auth.forms import UserCreationForm
 from django import forms
-from .models import User, Patient, Provider
 from django.db import transaction
+from .models import User, Patient, Provider
 
 
 class SignupForm(UserCreationForm):
@@ -10,17 +15,18 @@ class SignupForm(UserCreationForm):
     role = forms.ChoiceField(choices=ROLE_CHOICES, widget=forms.RadioSelect,
                              initial="patient")
 
-    # patient only fields
+    # Patient-Only fields
     healthcareNumber = forms.CharField(max_length=9, required=False)
     dob = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
     address = forms.CharField(max_length=255, required=False)
 
-    # provider only fields
+    # Provider-Only fields
     type = forms.CharField(max_length=99, required=False)
     licenceNo = forms.CharField(max_length=50, required=False)
 
     class Meta(UserCreationForm.Meta):
-        model = User      
+        """User superclass fields"""
+        model = User
         fields = ["email", "first_name", "middleInitial", "last_name", "phoneNumber"]
 
     def clean(self):
@@ -98,5 +104,3 @@ class SignupForm(UserCreationForm):
             )
 
         return user
-
-
