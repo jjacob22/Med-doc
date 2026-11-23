@@ -1,0 +1,94 @@
+{% extends 'accounts/base.html' %}
+
+{% block content %}
+    <div>
+        <h1>My Profile </h1>
+
+        <section style="border: 2px solid black; place-items: center">
+            <h2>Patient Information</h2>
+            <p style="font-weight: bold">Patient Name:   {{ user.first_name }} {{ user.middleInitial }} {{ user.last_name }}</p>
+
+            <p style="font-weight: bold">Healthcare Number:   {{ user.patient.healthcareNumber }}</p>
+        
+            <p>Address:   {{ user.patient.address }}</p>
+            <p>Email: {{ user.email }}</p>
+            <p>Date of Birth:   {{ user.patient.dob }}</p>
+        </section>
+
+        <section>
+            <h2>Emergency Contacts</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                <tr>
+                    <th>Name</th>
+                    <th>Phone Number</th>
+                    <th>Relationship</th>
+                </tr>
+                {% for contact in user.patient.contacts.all %}
+                <tr> 
+                    <td>{{ contact.firstName }}  {{ contact.middleInitial }}  {{ contact.lastName }}</td>
+                    <td>{{ contact.phoneNumber }} </td>
+                    <td>{{ contact.relationship }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+
+        <section>
+            <h2>Patient Allergies</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height: 75px">
+                <tr>
+                    <th>Allergen</th>
+                    <th>Severity</th>
+                </tr>
+                {% for allergy in user.patient.allergens.all %}
+                <tr> 
+                    <td>{{ allergy.allergen }} </td>
+                    <td>{{ allergy.severity }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+
+        <section>
+            <h2>Insurance</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px;">
+                <tr>
+                    <th>Policy Contract</th>
+                    <th>Plan</th>
+                    <th>Status</th>
+                </tr>
+                {% for insur in user.patient.insurances.all %}
+                <tr> 
+                    <td>{{ insur.contract }} </td>
+                    <td>{{ insur.plan }}</td>
+                    <td>{{ insur.status }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+
+
+    <div style="padding: 25px; ">
+        <h1></h1>
+        <section>
+            <h2>Providers with Access</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%">
+                <tr>
+                    <th>Provider</th>
+                    <th>Start date</th>
+                    <th>End date</th>
+                    <th>Status</th>
+                </tr>
+                {% for provider in consent.all %}
+                <tr> 
+                    <td>{{ provider.provider }} </td>
+                    <td>{{ provider.startDate }} </td>
+                    <td>{{ provider.endDate }}</td>
+                    <td>{{ provider.status }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}

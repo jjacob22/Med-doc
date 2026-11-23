@@ -21,6 +21,15 @@ class Consent(models.Model):
     def __str__(self):
         return f"{self.patient} gives {self.provider} consent"
 
+    class Meta:
+        """
+        Constraints added for one provider-patient consent access
+        """
+        constraints = [
+            models.UniqueConstraint(fields=["patient", "provider"],
+                                    name="one_patient_provider_consent")
+        ]
+
     
 class MedicalHistoryEntry(models.Model):
     """

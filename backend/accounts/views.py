@@ -2,8 +2,10 @@ from django.shortcuts import render, HttpResponse, redirect
 from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.decorators import login_required
-from .models import User
+from .models import User, Patient, Provider
+from entries.models import Consent
 from .forms import SignupForm
+
 
 # Create your views here.
 # endpoints: login/, signup/, home/ (contains user profile), settings/, logout/
@@ -27,7 +29,18 @@ def settings(request):
 
 @login_required
 def home(request):
-    return render(request, "accounts/home.html", {})
+    if request.user.is_authenticated:
+        user = request.user
+
+        if Patient.objects.filter(user=user):
+            consentList = Consent.objects.filter(patient=user.patient, status="active").select_related("provider__user")
+            return render(request, "accounts/patient-home.html", {"user": user, "consent": consentList})
+        elif Provider.objects.filter(user=user):
+            return render(request, "accounts/provider-home.html", {"user": user})
+        else:
+            return render(request, "accounts/home.html", {})
+    else:
+        return render(request, "accounts/home.html", {})
 
 @login_required
 def patientHome(request):
