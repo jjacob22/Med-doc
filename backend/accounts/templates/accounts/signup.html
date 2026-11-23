@@ -57,7 +57,62 @@
     <div id="content">
         <form method="POST" class="form-group">
             {% csrf_token %}
-            {{ form }}
+            <p>Username</p>
+            <div class="fieldWrapper" padding-bottom="100">
+                {{ form.email.label_tag }}
+                {{ form.email }}
+            </div>
+
+            <p>Full name - First and Last required </p>
+            <div>
+                {{ form.first_name.label_tag }}
+                {{ form.first_name }}
+            </div><div>
+                {{ form.middleInitial.label_tag }}
+                {{ form.middleInitial }}
+            </div><div>
+            </div><div>
+                {{ form.last_name.label_tag }}
+                {{ form.last_name }}
+            </div><div>
+                {{ form.phoneNumber.label_tag }}
+                {{ form.phoneNumber }}
+            </div>
+            <div>
+                {{ form.password1.label_tag }}
+                {{ form.password1 }}
+            </div><div>
+                {{ form.password2.label_tag }}
+                {{ form.password2 }}
+            </div>
+
+            <div>
+                <p>Select your role:</p>
+                {{ form.role }}
+            </div>
+
+            <p>Patient-Only fields</p>
+            <div>
+                {{ form.healthcareNumber.label_tag }}
+                {{ form.healthcareNumber }}
+            </div>
+            <div>
+                {{ form.dob.label_tag }}
+                {{ form.dob }}
+            </div>
+            <div>
+                {{ form.address.label_tag }}
+                {{ form.address }}
+            </div>
+            <p>Provider-Only fields</p>
+            <div>
+                {{ form.type.label_tag }}
+                {{ form.type }}
+            </div>
+            <div>
+                {{ form.licenceNo.label_tag }}
+                {{ form.licenceNo }}
+            </div>
             <button type="submit">Sign Up</button>
         </form>
     </div>

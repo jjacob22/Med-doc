@@ -1,26 +1,102 @@
-from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
 from django import forms
 from .models import User, Patient, Provider
+from django.db import transaction
+
 
 class SignupForm(UserCreationForm):
+    """Custom sign up form with role specific fields"""
     ROLE_CHOICES = [("patient", "Patient"), ("provider", "Healthcare provider")]
     role = forms.ChoiceField(choices=ROLE_CHOICES, widget=forms.RadioSelect,
                              initial="patient")
 
     # patient only fields
-    healthcareNumber = forms.CharField(max_length=9)
-    dob = forms.DateField()
-    address = forms.CharField(max_length=255)
+    healthcareNumber = forms.CharField(max_length=9, required=False)
+    dob = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    address = forms.CharField(max_length=255, required=False)
 
     # provider only fields
-    type = forms.CharField(max_length=99)
-    licenceNo = forms.CharField(max_length=50)
+    type = forms.CharField(max_length=99, required=False)
+    licenceNo = forms.CharField(max_length=50, required=False)
 
-    class Meta:
-        model = User         
+    class Meta(UserCreationForm.Meta):
+        model = User      
         fields = ["email", "first_name", "middleInitial", "last_name", "phoneNumber"]
 
+    def clean(self):
+        """Modified clean function to check role (patient vs provider) specific fields are filled"""
+        cleanData = super().clean()
+        role = cleanData.get("role")
+
+        requiredFields = {
+            "patient": ["healthcareNumber", "dob", "address"],
+            "provider": ["type", "licenceNo"],
+        }
+
+        if role == "patient":
+            for field in requiredFields["patient"]:
+                if not cleanData.get(field):
+                    self.add_error(field, "This field is required")
+        elif role == "provider":
+            for field in requiredFields["provider"]:
+                if not cleanData.get(field):
+                    self.add_error(field, "This field is required")
+
+        return cleanData
+    
+
+    def clean_healthcareNumber(self):
+        """Rejects healthcare numbers that are not unqiue"""
+        healthcareNumber = self.cleaned_data.get("healthcareNumber")
+
+        if (healthcareNumber and Patient.objects.filter(healthcareNumber=healthcareNumber).exists()):
+            raise forms.ValidationError("Healthcare Number is already registered")
+
+        return healthcareNumber
+
+
+    def clean_licenceNo(self):
+        """Rejects licence no that are not unique"""
+        licenceNo = self.cleaned_data.get("licenceNo")
+
+        if (licenceNo and Provider.objects.filter(licenceNo=licenceNo).exists()):
+            raise forms.ValidationError("Licence No. is already registered")
+
+        return licenceNo
+
+
+    def clean_email(self):
+        """Rejects non-unique emails case-insensitive"""
+        email = self.cleaned_data.get("email")
+
+        if (email and User.objects.filter(email__iexact=email).exists()):
+            raise forms.ValidationError("Email is already registered")
+
+        return email
+
+        
+    @transaction.atomic  
     def save(self, commit=True):
-        pass
+        """Saves User and Patient/Provider row at the same time"""
+        user = super().save(commit=False)
+        user.username = user.email
+        user.save()
+        data = self.cleaned_data
+
+        if data["role"] == "patient":
+            Patient.objects.create(
+                user=user,
+                healthcareNumber=data["healthcareNumber"],
+                dob=data["dob"],
+                address=data["address"],
+            )
+        elif data["role"] == "provider":
+            Provider.objects.create(
+                user=user,
+                type=data["type"],
+                licenceNo=data["licenceNo"],
+            )
+
+        return user
+
 
