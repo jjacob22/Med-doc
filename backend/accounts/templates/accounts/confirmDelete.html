@@ -1,0 +1,14 @@
+{% extends 'accounts/base.html' %}
+{% block content %}
+<section>
+    <h1>Confirm Delete</h1>
+    <p>
+        Are you sure you want to delete?
+    </p>
+    <form method="POST">
+        {% csrf_token %}
+        <button type="submit">Confirm</button>
+        <a href="{% url 'accounts:home' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

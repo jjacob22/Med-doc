@@ -1,10 +1,14 @@
-from django.shortcuts import render, HttpResponse, redirect
+from django.shortcuts import render, HttpResponse, redirect, get_object_or_404
 from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
+from django.utils import timezone
+from django.db.models import Q
+from django.db import transaction
 from django.contrib.auth.decorators import login_required
-from .models import User, Patient, Provider
+from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance
 from entries.models import Consent
-from .forms import SignupForm
+from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm
+
 
 
 # Create your views here.
@@ -23,9 +27,6 @@ def signup(request):
 
     return render(request, "accounts/signup.html", {"form": form})
 
-@login_required
-def settings(request):
-    return render(request, "accounts/settings.html", {})
 
 @login_required
 def home(request):
@@ -33,7 +34,9 @@ def home(request):
         user = request.user
 
         if Patient.objects.filter(user=user):
-            consentList = Consent.objects.filter(patient=user.patient, status="active").select_related("provider__user")
+            today = timezone.localdate()
+            consentList = Consent.objects.filter(patient=user.patient, status="active", startDate__lte=today).filter(Q(endDate__isnull=True) | Q(endDate__gte=today)).select_related("provider__user")
+            
             return render(request, "accounts/patient-home.html", {"user": user, "consent": consentList})
         elif Provider.objects.filter(user=user):
             return render(request, "accounts/provider-home.html", {"user": user})
@@ -49,3 +52,194 @@ def patientHome(request):
 @login_required
 def providerHome(request):
     pass
+
+@login_required
+def settingsPatient(request):
+    user = request.user
+
+    if Patient.objects.filter(user=user):
+        consentList = Consent.objects.filter(patient=user.patient).select_related("provider__user")
+
+        # all providers 
+        providersList = Provider.objects.exclude(pk__in=consentList.values("provider"))         
+        return render(request, "accounts/settings.html", {"user": user, "consent": consentList, "providers": providersList})
+
+
+@login_required
+@transaction.atomic
+def editPatientProfile(request):
+    user = request.user
+    patient = user.patient
+
+    if request.method == "POST":
+        patientForm = PatientForm(request.POST, instance=patient)
+        userForm = UserForm(request.POST, instance=user)
+
+        if patientForm.is_valid() and userForm.is_valid():
+            patientForm.save()
+            userForm.save()
+            return redirect("/settings/")
+    else:
+        patientForm = PatientForm(instance=patient)
+        userForm = UserForm(instance=user)
+        return render(request, "accounts/patientForm.html", {"patientForm": patientForm, "userForm": userForm})
+
+# CRUD for Emergency Contacts
+@login_required
+def addContact(request):
+    if request.method == "POST":
+        form = EmergencyContactForm(request.POST)
+
+        if form.is_valid():
+            contact = form.save(commit=False)
+            contact.patient = request.user.patient
+            contact.save()
+            return redirect("/")
+    else:
+        form = EmergencyContactForm()
+        return render(request, "accounts/emergencyContactForm.html", {"form": form})
+
+@login_required
+def editContact(request, pk):
+    contact = get_object_or_404(EmergencyContact, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        form = EmergencyContactForm(request.POST, instance=contact)
+
+        if form.is_valid():
+            form.save()
+            return redirect("/")
+    else:
+        form = EmergencyContactForm(instance=contact)
+        return render(request, "accounts/emergencyContactForm.html", {"form": form})
+
+
+@login_required
+def deleteContact(request, pk):
+    contact = get_object_or_404(EmergencyContact, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        contact.delete()
+        return redirect("/")
+    else:
+        return render(request, "accounts/confirmDelete.html", {})
+
+
+# CRUD for allergy
+@login_required
+def addAllergy(request):
+    if request.method == "POST":
+        form = AllergyForm(request.POST)
+
+        if form.is_valid():
+            allergy = form.save(commit=False)
+            allergy.patient = request.user.patient
+            allergy.save()
+            return redirect("/")
+    else:
+        form = AllergyForm()
+        return render(request, "accounts/allergyForm.html", {"form": form})
+
+
+@login_required
+def editAllergy(request, pk):
+    allergy = get_object_or_404(Allergy, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        form = AllergyForm(request.POST, instance=allergy)
+
+        if form.is_valid():
+            form.save()
+            return redirect("/")
+    else:
+        form = AllergyForm(instance=allergy)
+        return render(request, "accounts/allergyForm.html", {"form": form})
+
+
+@login_required
+def deleteAllergy(request, pk):
+    allergy = get_object_or_404(Allergy, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        allergy.delete()
+        return redirect("/")
+    else:
+        return render(request, "accounts/confirmDelete.html", {})
+
+
+# CRUD for Insurance
+@login_required
+def addInsurance(request):
+    if request.method == "POST":
+        form = InsuranceForm(request.POST)
+
+        if form.is_valid():
+            insurance = form.save(commit=False)
+            insurance.patient = request.user.patient
+            insurance.save()
+            return redirect("/")
+    else:
+        form = InsuranceForm()
+        return render(request, "accounts/insuranceForm.html", {"form": form})
+
+@login_required
+def editInsurance(request, pk):
+    insurance = get_object_or_404(Insurance, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        form = InsuranceForm(request.POST, instance=insurance)
+
+        if form.is_valid():
+            form.save()
+            return redirect("/")
+    else:
+        form = InsuranceForm(instance=insurance)
+        return render(request, "accounts/insuranceForm.html", {"form": form})
+
+
+@login_required
+def deleteInsurance(request, pk):
+    insurance = get_object_or_404(Insurance, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        insurance.delete()
+        return redirect("/")
+    else:
+        return render(request, "accounts/confirmDelete.html", {})
+
+
+# consent CRUD
+@login_required
+def grantConsent(request, pk):
+    patient = request.user.patient
+    provider = get_object_or_404(Provider, pk=pk)
+
+    Consent.objects.create(patient=patient, provider=provider, startDate=timezone.localdate(), status="active", confirmationMethod="Online")
+
+    return redirect("/settings/")
+
+    
+@login_required
+def editConsent(request, pk):
+    consent = get_object_or_404(Consent, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        form = ConsentForm(request.POST, instance=consent)
+
+        if form.is_valid():
+            form.save()
+            return redirect("/settings/")
+    else:
+        form = ConsentForm(instance=consent)
+        return render(request, "accounts/consentForm.html", {"form": form})
+
+@login_required
+def revokeConsent(request, pk):
+    consent = get_object_or_404(Consent, pk=pk, patient=request.user.patient)
+
+    if request.method == "POST":
+        consent.status = "revoked"
+        consent.save()
+        return redirect("/settings/")
+    else:
+        return render(request, "accounts/confirmRevoke.html", {"provider": consent.provider})

@@ -1,8 +1,8 @@
 {% extends 'accounts/base.html' %}
 
 {% block content %}
-    <div>
-        <h1>My Profile </h1>
+    <div style="width: 800px; display: grid;">
+        <h1>My Profile</h1>
 
         <section style="border: 2px solid black; place-items: center">
             <h2>Patient Information</h2>
@@ -12,6 +12,7 @@
         
             <p>Address:   {{ user.patient.address }}</p>
             <p>Email: {{ user.email }}</p>
+            <p>Phone Number:   {{ user.phoneNumber }}</p>
             <p>Date of Birth:   {{ user.patient.dob }}</p>
         </section>
 
@@ -22,15 +23,24 @@
                     <th>Name</th>
                     <th>Phone Number</th>
                     <th>Relationship</th>
+                    <th>Actions</th>
+                    <th></th>
                 </tr>
                 {% for contact in user.patient.contacts.all %}
                 <tr> 
                     <td>{{ contact.firstName }}  {{ contact.middleInitial }}  {{ contact.lastName }}</td>
                     <td>{{ contact.phoneNumber }} </td>
                     <td>{{ contact.relationship }}</td>
+                    <td>
+                        <a href="{% url 'accounts:editContact' contact.pk %}">Edit</a>
+                    </td>
+                    <td>
+                        <a href="{% url 'accounts:deleteContact' contact.pk %}">Delete</a>
+                    </td>
                 </tr>
                 {% endfor %}
             </table>
+            <a href="{% url 'accounts:addContact' %}">Add Emergency Contact</a>
         </section>
 
         <section>
@@ -39,14 +49,23 @@
                 <tr>
                     <th>Allergen</th>
                     <th>Severity</th>
+                    <th>Actions</th>
+                    <th></th>
                 </tr>
                 {% for allergy in user.patient.allergens.all %}
                 <tr> 
                     <td>{{ allergy.allergen }} </td>
                     <td>{{ allergy.severity }}</td>
+                    <td>
+                        <a href="{% url 'accounts:editAllergy' allergy.pk %}">Edit</a>
+                    </td>
+                    <td>
+                        <a href="{% url 'accounts:deleteAllergy' allergy.pk %}">Delete</a>
+                    </td>
                 </tr>
                 {% endfor %}
             </table>
+            <a href="{% url 'accounts:addAllergy' %}">Add Allergy</a>
         </section>
 
         <section>
@@ -56,23 +75,28 @@
                     <th>Policy Contract</th>
                     <th>Plan</th>
                     <th>Status</th>
+                    <th>Actions</th>
+                    <th></th>
                 </tr>
                 {% for insur in user.patient.insurances.all %}
                 <tr> 
-                    <td>{{ insur.contract }} </td>
+                    <td>{{ insur.policyContract }} </td>
                     <td>{{ insur.plan }}</td>
                     <td>{{ insur.status }}</td>
+                    <td>
+                        <a href="{% url 'accounts:editInsurance' insur.pk %}">Edit</a>
+                    </td>
+                    <td>
+                        <a href="{% url 'accounts:deleteInsurance' insur.pk %}">Delete</a>
+                    </td>
                 </tr>
                 {% endfor %}
             </table>
+            <a href="{% url 'accounts:addInsurance' %}">Add Insurance</a>
         </section>
-    </div>
 
-
-    <div style="padding: 25px; ">
-        <h1></h1>
         <section>
-            <h2>Providers with Access</h2>
+            <h2>Providers with Active Access</h2>
             <table border="1px solid black" border-collapse="collapse" style="width:100%">
                 <tr>
                     <th>Provider</th>
@@ -91,4 +115,5 @@
             </table>
         </section>
     </div>
+
 {% endblock %}

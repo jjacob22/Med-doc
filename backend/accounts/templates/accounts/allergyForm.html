@@ -1,0 +1,13 @@
+{% extends 'accounts/base.html' %}
+
+{% block content %}
+<section>
+    <h2>Edit Allergy</h2>
+    <form method="POST">
+        {% csrf_token %}
+        {{ form }}
+        <button type="submit">Save</button>
+    <a href="{% url 'accounts:home' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

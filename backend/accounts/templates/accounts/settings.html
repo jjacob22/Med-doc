@@ -2,6 +2,68 @@
 
 {% block content %}
     <div>
-        <h1>User Settings</h1>
+        <h1>Patient Profile Settings</h1>
+
+        <section style="border: 2px solid black; place-items: center; padding: 20px;">
+            <h2>Patient Information</h2>
+            <p style="font-weight: bold">Patient Name:   {{ user.first_name }} {{ user.middleInitial }} {{ user.last_name }}</p>
+
+            <p style="font-weight: bold">Healthcare Number:   {{ user.patient.healthcareNumber }}</p>
+        
+            <p>Address:   {{ user.patient.address }}</p>
+            <p>Email: {{ user.email }}</p>
+            <p>Phone Number:   {{ user.phoneNumber }}</p>
+            <p>Date of Birth:   {{ user.patient.dob }}</p>
+            <div><a href="{% url 'accounts:editPatientProfile' %}">Edit information</a></div>
+        </section>
+        
+    </div>
+    <div style="padding: 25px; width: 600px;">
+        <section>
+            <h2>Providers and Consent Status</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%">
+                <tr>
+                    <th>Provider</th>
+                    <th>Start date</th>
+                    <th>End date</th>
+                    <th>Status</th>
+                    <th>Edit Consent Status</th>
+                    <th>Revoke Consent</th>
+                </tr>
+                {% for provider in consent.all %}
+                <tr> 
+                    <td>{{ provider.provider }} </td>
+                    <td>{{ provider.startDate }} </td>
+                    <td>{{ provider.endDate }}</td>
+                    <td>{{ provider.status }}</td>
+                    <td>
+                        <a href="{% url 'accounts:editConsent' provider.pk %}">Edit</a>
+                    </td>
+                    <td>
+                        <a href="{% url 'accounts:revokeConsent' provider.pk %}">Revoke</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+        <section>
+            <h2>All Providers</h2>
+                <table border="1px solid black" border-collapse="collapse" style="width:100%">
+                    <tr>
+                    <th>Provider</th>
+                    <th>Type</th>
+                    <th>Action</th>
+                    </tr>
+                    {% for p in providers %}
+                    <tr>
+                        <td>{{ p }}</td>
+                        <td>{{ p.type }}</td>
+                        <td>
+                            <a href="{% url 'accounts:grantConsent' p.pk %}">Grant Consent</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </table>
+        </section>
     </div>
 {% endblock %}
