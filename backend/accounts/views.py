@@ -46,8 +46,9 @@ def home(request):
         return render(request, "accounts/home.html", {})
 
 @login_required
-def patientHome(request):
-    pass
+def viewProvider(request, pk):
+    provider = get_object_or_404(Provider, pk=pk)
+    return render(request, "accounts/providerView.html", {"provider": provider})
 
 @login_required
 def providerHome(request):
