@@ -1,0 +1,22 @@
+{% extends 'accounts/base.html' %}
+
+{% block content %}
+    <a href="/medical-history/" class="back-button">Back</a>
+    <div style="width: 800px; display: grid;">
+        <h1>Medication  "{{entry.medication.medicationName}}" </h1>
+
+        <section style="border: 2px solid black; place-items: center;">
+            <h2>Prescription Dosage: {{entry.medication.prescriptionDosage}}</h2>
+            <p>Start Date:    {{entry.medication.startDate}}</p>
+            <p>End date:   {{entry.medication.endDate}} </p>
+            <p>Frequency:   {{entry.medication.frequency}}</p>
+        </section>
+    </div><div>
+        <h1>Audit information</h1>
+        <section style="border: 2px solid black; place-items: center;">
+            <p>Written by {{audit_log.provider}}</p>
+            <p>Changes made:   {{audit_log.changesMade}}</p>
+            <p>Timestamp:   {{audit_log.timestamp}}</p>
+        </section>
+    </div>
+{% endblock %}

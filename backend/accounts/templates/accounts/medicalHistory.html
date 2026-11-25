@@ -1,0 +1,25 @@
+{% extends 'accounts/base.html' %}
+
+{% block content %}
+    <div style="padding: 20px;">
+        <section>
+            <h2>Medical History Entries</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                <tr>
+                    <th>Entry ID</th>
+                    <th>Title</th>
+                    <th>Type</th>
+                    <th>Created at</th>
+                </tr>
+                {% for entry in patient.medical_history.all %}
+                    <tr>
+                        <th> {{entry.pk}} </th>
+                        <th> <a href="{% url 'accounts:medicalEntry' entry.pk %}"> {{entry.title}} </a></th>
+                        <th> {{entry.entryType}} </th>
+                        <th> {{entry.createdAt}} </th>
+                    </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}

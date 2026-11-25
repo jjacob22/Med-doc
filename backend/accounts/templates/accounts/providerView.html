@@ -11,6 +11,13 @@
             <p style="font-weight: bold">Licence No:   {{ provider.licenceNo }}</p>
             <p style="font-weight: bold">Type:   {{ provider.type }}</p>
         </section>
+        
+        <section style="border: 2px solid black; place-items: center">
+            <h2>Specialties</h2>
+            {% for s in provider.specialties.all %}
+                <p> - {{ s.specialty }}</p>
+            {% endfor %}
+        </section>
 
         <section style="border: 2px solid black; place-items: center">
             <h2>Contact Information</h2>

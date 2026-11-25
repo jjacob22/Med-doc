@@ -10,6 +10,8 @@ urlpatterns = [
 
     # 'home/'
     path("", views.home, name='home'),
+    path("medical-history/", views.medicalHistory, name="medicalHistory"),
+    path("medical-history/<int:pk>/", views.medicalEntry, name="medicalEntry"),
     path("settings/", views.settingsPatient, name="settingsPatient"),
     path("settings/edit-profile", views.editPatientProfile, name="editPatientProfile"),
 

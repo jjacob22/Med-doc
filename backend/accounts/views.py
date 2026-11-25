@@ -5,8 +5,8 @@ from django.utils import timezone
 from django.db.models import Q
 from django.db import transaction
 from django.contrib.auth.decorators import login_required
-from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance
-from entries.models import Consent
+from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
+from entries.models import Consent, MedicalHistoryEntry, WritesTo
 from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm
 
 
@@ -53,6 +53,25 @@ def viewProvider(request, pk):
 @login_required
 def providerHome(request):
     pass
+
+@login_required
+def medicalHistory(request):
+    patient = request.user.patient
+    return render(request, "accounts/medicalHistory.html", {"patient": patient})
+
+@login_required
+def medicalEntry(request, pk):
+    entry = get_object_or_404(MedicalHistoryEntry, pk=pk)
+    entryType = entry.entryType
+
+    audit_log = get_object_or_404(WritesTo, pk=pk)
+
+    if entryType == "diagnosis":
+        return render(request, "accounts/diagnosisView.html", {"entry": entry, "audit_log": audit_log})
+    elif entryType == "clinicalNote":
+        return render(request, "accounts/clinicalView.html", {"entry": entry, "audit_log": audit_log})
+    elif entryType == "medication":
+        return render(request, "accounts/medicationView.html", {"entry": entry, "audit_log": audit_log})
 
 @login_required
 def settingsPatient(request):

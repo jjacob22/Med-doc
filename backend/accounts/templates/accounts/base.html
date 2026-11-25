@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- This base is only for patients and their associated pages -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -48,7 +49,7 @@
     <div class="navbar">
         <h1>Med-doc</h1>
         <a href='/'>Home</a>
-        <a href='/'>View Medical Records</a>
+        <a href='/medical-history/'>View Medical Records</a>
         <a href='/settings/'>Settings</a>
         <form method="post" action='/logout/' style="display:inline">
             {% csrf_token %}
