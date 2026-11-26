@@ -50,9 +50,6 @@ def viewProvider(request, pk):
     provider = get_object_or_404(Provider, pk=pk)
     return render(request, "accounts/providerView.html", {"provider": provider})
 
-@login_required
-def providerHome(request):
-    pass
 
 @login_required
 def medicalHistory(request):
@@ -72,6 +69,7 @@ def medicalEntry(request, pk):
         return render(request, "accounts/clinicalView.html", {"entry": entry, "audit_log": audit_log})
     elif entryType == "medication":
         return render(request, "accounts/medicationView.html", {"entry": entry, "audit_log": audit_log})
+    
 
 @login_required
 def settingsPatient(request):

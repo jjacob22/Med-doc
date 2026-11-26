@@ -1,8 +1,64 @@
-{% extends 'accounts/base.html' %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
 
-{% block content %}
-    <div>
-        <h1>Admin Profile</h1>
-        <a href="/admin/">Go to admin page here</a>
+    <style type="text/css">
+        .navbar {
+            width: 100%;
+            height: 150px;
+            position: fixed;
+            z-index: 1;
+            top: 0;
+            left: 0;
+            background-color: #CCCCFF;
+        }
+
+        .navbar a {
+            padding: 10px 10px 10px 10px;
+            padding-left: 50px;
+            padding-right: 20px;
+            font-size: 20px;
+            color: black;
+            right: 0;
+            display: center;
+        }
+
+        .navbar h1 {
+            padding-top: 20px;
+            margin-left: 20px;
+        }
+
+        .navbar a:hover {
+            color: white;
+        }
+
+        .container {
+            margin-top: 200px;
+            display: flex;
+            flex-wrap: wrap;
+        }
+    </style>
+
+    <title>Med-doc</title>
+  </head>
+
+  <body>
+    {% if user.is_authenticated %}
+    <div class="navbar">
+        <h1>Med-doc</h1>
+        <form method="post" action='/logout/' style="display:inline">
+            {% csrf_token %}
+            <button type="submit">Logout</button>
+        </form>
     </div>
-{% endblock %}
+
+    <div class="container" id="content", name="content">
+        <div>
+            <h1>Admin Profile</h1>
+            <a href="/admin/">Go to admin page here</a>
+        </div>
+    </div>
+    {% endif %}
+  </body>
+</html>
