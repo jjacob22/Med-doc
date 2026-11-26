@@ -9,12 +9,21 @@
             <p>{{entry.clinical_note.description}}</p>
         </section>
         <p>Date:    {{entry.clinical_note.date}}</p>
-    </div><div>
+
         <h1>Audit information</h1>
-        <section style="border: 2px solid black; place-items: center">
-            <p>Written by {{audit_log.provider}}</p>
-            <p>Changes made:   {{audit_log.changesMade}}</p>
-            <p>Timestamp:   {{audit_log.timestamp}}</p>
-        </section>
+        <table border="1px solid black" border-collapse="collapse" style="width:100%">
+            <tr>
+                <th>Written by</th>
+                <th>Changes made</th>
+                <th>Timestamp</th>
+            </tr>
+            {% for log in audit_log %}
+            <tr>
+                <td>{{log.provider}}</td>
+                <td>{{log.changesMade}}</td>
+                <td>{{log.timestamp}}</td>
+            </tr>
+            {% endfor %}
+        </table>
     </div>
 {% endblock %}

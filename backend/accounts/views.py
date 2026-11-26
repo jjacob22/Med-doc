@@ -64,7 +64,7 @@ def medicalEntry(request, pk):
     entry = get_object_or_404(MedicalHistoryEntry, pk=pk)
     entryType = entry.entryType
 
-    audit_log = get_object_or_404(WritesTo, pk=pk)
+    audit_log = WritesTo.objects.filter(medicalHistory=pk)
 
     if entryType == "diagnosis":
         return render(request, "accounts/diagnosisView.html", {"entry": entry, "audit_log": audit_log})
