@@ -69,7 +69,14 @@ def medicalEntry(request, pk):
         return render(request, "accounts/clinicalView.html", {"entry": entry, "audit_log": audit_log})
     elif entryType == "medication":
         return render(request, "accounts/medicationView.html", {"entry": entry, "audit_log": audit_log})
-    
+    elif entryType == "labResult":
+        if entry.lab_result.labType == "imaging":
+            return render(request, "accounts/labImageView.html", {"entry": entry, "audit_log": audit_log})
+        elif entry.lab_result.labType == "text":
+            return render(request, "accounts/labTextView.html", {"entry": entry, "audit_log": audit_log})
+    else:
+        return redirect("/medical-history/")
+
 
 @login_required
 def settingsPatient(request):

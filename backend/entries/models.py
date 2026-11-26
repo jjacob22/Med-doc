@@ -79,9 +79,14 @@ class ClinicalNote(models.Model):
         return f"{self.noteType} {self.date}"
 
 class LabResult(models.Model):
+    class LabType(models.TextChoices):
+            IMAGING = "imaging", "Imaging Result"
+            TEXT = "text", "Text Result"
+
     testDate = models.DateField()
     testName = models.CharField(max_length=255)
     resultDate = models.DateField(null=True, blank=True)
+    labType = models.CharField(max_length=30, choices=LabType.choices, null=True)
 
     medicalHistoryEntry = models.OneToOneField(MedicalHistoryEntry, on_delete=models.CASCADE, primary_key=True,
                                             related_name="lab_result")
