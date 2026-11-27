@@ -1,7 +1,42 @@
-{% extends 'accounts/base.html' %}
+{% extends 'accounts/base-provider.html' %}
 
 {% block content %}
-    <div>
-        <h1>Provider Profile for {{ user.username }} </h1>
+    <div style="width: 800px; display: grid;">
+        <h1>My Profile</h1>
+
+        <section style="border: 2px solid black; place-items: center">
+            <h2>Provider Information</h2>
+            <p style="font-weight: bold">Provider Name:   {{ user.first_name }} {{ user.middleInitial }} {{ user.last_name }}</p>
+
+            <p style="font-weight: bold">Licence Number:   {{ user.provider.licenceNo }}</p>
+
+            <p style="font-weight: bold">Type:   {{ user.provider.type }}</p>
+            
+            <p>Contact Information</p>
+            <p>Email: {{ user.email }}</p>
+            <p>Phone Number:   {{ user.phoneNumber }}</p>
+        </section>
+
+        <section>
+            <h2>Specialties</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px;">
+                <tr>
+                    <th>Specialty</th>
+                    <th>Actions</th>
+                </tr>
+            {% for s in user.provider.specialties.all %}
+            <tr>
+                <td> {{ s.specialty }}</td>
+                <td><a href="{% url 'accounts:editSpecialty' s.pk %}">Edit</a></td>
+                <td><a href="{% url 'accounts:deleteSpecialty' s.pk %}">Delete</a></td>
+            </tr>
+            {% endfor %}
+            </table>
+            <a href="{% url 'accounts:addSpecialty' %}">Add Specialty</a>
+        </section>
+
+        <section>
+            <h2>Organzation</h2>
+        </section>
     </div>
 {% endblock %}

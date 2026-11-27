@@ -6,7 +6,7 @@ django db transactions for atomic updates to the database
 from django.contrib.auth.forms import UserCreationForm
 from django import forms
 from django.db import transaction
-from .models import User, Patient, Provider, Allergy, Insurance, EmergencyContact
+from .models import User, Patient, Provider, Allergy, Insurance, EmergencyContact, ProviderSpecialty
 from entries.models import Consent
 
 
@@ -137,3 +137,13 @@ class UserForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ["first_name", "middleInitial", "last_name", "phoneNumber"]
+
+class ProviderSpecialtyForm(forms.ModelForm):
+    class Meta:
+        model = ProviderSpecialty
+        fields = ["specialty"]
+
+class ProviderForm(forms.ModelForm):
+    class Meta:
+        model = Provider
+        fields = ["type"]

@@ -1,0 +1,14 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<section>
+    <h2>Edit Profile Information</h2>
+    <form method="POST">
+        {% csrf_token %}
+        {{ userForm }}
+        {{ providerForm }}
+        <button type="submit">Save</button>
+        <a href="{% url 'accounts:settingsProvider' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

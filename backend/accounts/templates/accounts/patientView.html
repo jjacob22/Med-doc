@@ -1,0 +1,95 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <a href="/view-patients/" class="back-button">Back</a>
+    <div style="width: 400px; display: grid; padding:20px;">
+        <h1>Patient Profile</h1>
+
+        <section style="border: 2px solid black; place-items: center">
+            <h2>Provider Information</h2>
+            <p style="font-weight: bold">Patient Name:   {{ patient.user.first_name }} {{ patient.user.middleInitial }} {{ patient.user.last_name }}</p>
+            <p style="font-weight: bold">Healthcare Number:   {{ patient.healthcareNumber }}</p>
+
+            <p>Date of Birth:   {{patient.dob}}</p>
+            <p>Address:   {{patient.address}}</p>
+
+            <p style="font-weight: bold">Contact Information</p>
+            <p>{{patient.user.phoneNumber}}</p>
+            <p>{{patient.user.email}}</p>
+        </section>
+        
+        <section>
+            <h2>Emergency Contacts</h2>
+                <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                    <tr>
+                        <th>Name</th>
+                        <th>Phone Number</th>
+                        <th>Relationship</th>
+                    </tr>
+                    {% for contact in patient.contacts.all %}
+                    <tr> 
+                        <td>{{ contact.firstName }}  {{ contact.middleInitial }}  {{ contact.lastName }}</td>
+                        <td>{{ contact.phoneNumber }} </td>
+                        <td>{{ contact.relationship }}</td>
+                    </tr>
+                    {% endfor %}
+                </table>
+        </section>
+
+        <section>
+            <h2>Allergies</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height: 75px">
+                <tr>
+                    <th>Allergen</th>
+                    <th>Severity</th>
+                </tr>
+                {% for allergy in patient.allergens.all %}
+                <tr> 
+                    <td>{{ allergy.allergen }} </td>
+                    <td>{{ allergy.severity }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+
+        <section>
+            <h2>Insurance</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px;">
+                <tr>
+                    <th>Policy Contract</th>
+                    <th>Plan</th>
+                    <th>Status</th>
+                </tr>
+                {% for insur in patient.insurances.all %}
+                <tr> 
+                    <td>{{ insur.policyContract }} </td>
+                    <td>{{ insur.plan }}</td>
+                    <td>{{ insur.status }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+    <div style="width: 400px; display: grid; padding:20px;">
+        <section>
+            <h1>Medical History</h1>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                <tr>
+                    <th>Entry ID</th>
+                    <th>Title</th>
+                    <th>Type</th>
+                    <th>Created at</th>
+                </tr>
+                {% for entry in patient.medical_history.all %}
+                    <tr>
+                        <th> {{entry.pk}} </th>
+                        <th> <a href="{% url 'accounts:medicalEntry' entry.pk %}"> {{entry.title}} </a></th>
+                        <th> {{entry.entryType}} </th>
+                        <th> {{entry.createdAt}} </th>
+                    </tr>
+                {% endfor %}
+            </table>
+            <a>Add an entry</a>
+        </section>
+    </div>
+{% endblock %}

@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- This base is only for providers and their associated pages -->
+
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+
+    <style type="text/css">
+        .navbar {
+            width: 100%;
+            height: 150px;
+            position: fixed;
+            z-index: 1;
+            top: 0;
+            left: 0;
+            background-color: #CCCCFF;
+        }
+
+        .navbar a {
+            padding: 10px 10px 10px 10px;
+            padding-left: 50px;
+            padding-right: 20px;
+            font-size: 20px;
+            color: black;
+            right: 0;
+            display: center;
+        }
+
+        .navbar h1 {
+            padding-top: 20px;
+            margin-left: 20px;
+        }
+
+        .navbar a:hover {
+            color: white;
+        }
+
+        .container {
+            margin-top: 200px;
+            display: flex;
+            flex-wrap: wrap;
+        }
+    </style>
+
+    <title>Med-doc</title>
+  </head>
+
+  <body>
+    {% if user.is_authenticated %}
+    <div class="navbar">
+        <h1>Med-doc</h1>
+        <a href='/'>Home</a>
+        <a href='/view-patients/'>View Patients</a>
+        <a href='/settings-provider/'>Settings</a>
+        <form method="post" action='/logout/' style="display:inline">
+            {% csrf_token %}
+            <button type="submit">Logout</button>
+        </form>
+    </div>
+
+    <div class="container" id="content", name="content">
+            {% block content %}
+            {% endblock %}
+    </div>
+    {% endif %}
+  </body>
+</html>

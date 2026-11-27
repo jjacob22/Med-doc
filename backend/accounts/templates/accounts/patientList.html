@@ -1,0 +1,25 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <div style="padding: 20px; width: 100%; ">
+        <section>
+            <h2>List of Patients</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                <tr>
+                    <th>Healthcare Number</th>
+                    <th>First Name</th>
+                    <th>Middle Initial</th>
+                    <th>Last name</th>
+                </tr>
+                {% for u in patientList %}
+                    <tr>
+                        <th> <a href="{% url 'accounts:viewPatient' u.patient.pk %}"> {{u.patient.healthcareNumber}}</a> </th>
+                        <th> {{u.patient.user.first_name}}</th>
+                        <th> {{u.patient.user.middleInitial}} </th>
+                        <th> {{u.patient.user.last_name}} </th>
+                    </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}

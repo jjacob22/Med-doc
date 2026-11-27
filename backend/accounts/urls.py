@@ -10,10 +10,18 @@ urlpatterns = [
 
     # 'home/'
     path("", views.home, name='home'),
+
+    # patient urls
     path("medical-history/", views.medicalHistory, name="medicalHistory"),
     path("medical-history/<int:pk>/", views.medicalEntry, name="medicalEntry"),
     path("settings/", views.settingsPatient, name="settingsPatient"),
     path("settings/edit-profile", views.editPatientProfile, name="editPatientProfile"),
+
+    # provider urls
+    path("view-patients/", views.viewPatients, name="viewPatients"),
+    path("view-patients/<int:pk>", views.viewPatient, name="viewPatient"),
+    path("settings-provider/", views.settingsProvider, name="settingsProvider"),
+    path("settings-provider/edit-profile", views.editProviderProfile, name="editProviderProfile"),
 
     # emergency contacts
     path("settings/add-contact", views.addContact, name="addContact"),
@@ -37,4 +45,9 @@ urlpatterns = [
 
     # view provider information
     path("provider/<int:pk>/", views.viewProvider, name="viewProvider"),
+
+    # specialties
+    path("settings/add-specialty", views.addSpecialty, name="addSpecialty"),
+    path("settings/<int:pk>/edit-specialty", views.editSpecialty, name="editSpecialty"),
+    path("settings/<int:pk>/delete-specialty", views.deleteSpecialty, name="deleteSpecialty")
 ]

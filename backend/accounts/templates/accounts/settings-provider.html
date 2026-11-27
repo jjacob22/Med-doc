@@ -1,0 +1,22 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <div>
+        <h1>Provider Profile Settings</h1>
+
+        <section style="border: 2px solid black; place-items: center">
+            <h2>Provider Information</h2>
+            <p style="font-weight: bold">Provider Name:   {{ user.first_name }} {{ user.middleInitial }} {{ user.last_name }}</p>
+
+            <p style="font-weight: bold">Licence Number:   {{ user.provider.licenceNo }}</p>
+
+            <p style="font-weight: bold">Type:   {{ user.provider.type }}</p>
+            
+            <p>Contact Information</p>
+            <p>Email: {{ user.email }}</p>
+            <p>Phone Number:   {{ user.phoneNumber }}</p>
+            <div><a href="{% url 'accounts:editProviderProfile' %}">Edit information</a></div>
+        </section>
+
+    </div>
+{% endblock %}

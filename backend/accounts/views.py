@@ -7,8 +7,7 @@ from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
 from entries.models import Consent, MedicalHistoryEntry, WritesTo
-from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm
-
+from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm
 
 
 # Create your views here.
@@ -49,7 +48,6 @@ def home(request):
 def viewProvider(request, pk):
     provider = get_object_or_404(Provider, pk=pk)
     return render(request, "accounts/providerView.html", {"provider": provider})
-
 
 @login_required
 def medicalHistory(request):
@@ -108,6 +106,46 @@ def editPatientProfile(request):
         patientForm = PatientForm(instance=patient)
         userForm = UserForm(instance=user)
         return render(request, "accounts/patientForm.html", {"patientForm": patientForm, "userForm": userForm})
+
+@login_required
+def viewPatients(request):
+    """View entire list of patients"""
+    provider = request.user.provider
+    today = timezone.localdate()
+
+    patientList = Consent.objects.filter(provider=provider, status="active", startDate__lte=today).filter(Q(endDate__isnull=True) | Q(endDate__gte=today)).select_related("patient__user")
+    return render(request, "accounts/patientList.html", {"provider": provider, "patientList": patientList})
+
+@login_required
+def viewPatient(request, pk):
+    """View one patient profile"""
+    patient = get_object_or_404(Patient, pk=pk)
+    return render(request, "accounts/patientView.html", {"patient": patient})
+
+@login_required
+def settingsProvider(request):
+    user = request.user
+    return render(request, "accounts/settings-provider.html", {"user": user})
+
+@login_required
+@transaction.atomic
+def editProviderProfile(request):
+    user = request.user
+    provider = user.provider
+
+    if request.method == "POST":
+        providerForm = ProviderForm(request.POST, instance=provider)
+        userForm = UserForm(request.POST, instance=user)
+
+        if providerForm.is_valid() and userForm.is_valid():
+            providerForm.save()
+            userForm.save()
+            return redirect("/settings-provider/")
+    else:
+        providerForm = ProviderForm(instance=provider)
+        userForm = UserForm(instance=user)
+        return render(request, "accounts/providerForm.html", {"providerForm": ProviderForm, "userForm": userForm})
+
 
 # CRUD for Emergency Contacts
 @login_required
@@ -268,3 +306,42 @@ def revokeConsent(request, pk):
         return redirect("/settings/")
     else:
         return render(request, "accounts/confirmRevoke.html", {"provider": consent.provider})
+
+# CRUD for Provider Specialty
+@login_required
+def addSpecialty(request):
+    if request.method == "POST":
+        form = ProviderSpecialtyForm(request.POST)
+
+        if form.is_valid():
+            specialty = form.save(commit=False)
+            specialty.provider = request.user.provider
+            specialty.save()
+            return redirect("/")
+    else:
+        form = ProviderSpecialtyForm()
+        return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
+
+@login_required
+def editSpecialty(request, pk):
+    specialty = get_object_or_404(ProviderSpecialty, pk=pk, provider=request.user.provider)
+
+    if request.method == "POST":
+        form = ProviderSpecialtyForm(request.POST, instance=specialty)
+
+        if form.is_valid():
+            form.save()
+            return redirect("/")
+    else:
+        form = ProviderSpecialtyForm(instance=specialty)
+        return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
+
+@login_required
+def deleteSpecialty(request, pk):
+    specialty = get_object_or_404(ProviderSpecialty, pk=pk, provider=request.user.provider)
+
+    if request.method == "POST":
+        specialty.delete()
+        return redirect("/")
+    else:
+        return render(request, "accounts/confirmDelete.html", {})
