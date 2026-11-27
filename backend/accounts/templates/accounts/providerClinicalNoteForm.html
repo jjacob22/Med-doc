@@ -10,7 +10,11 @@
         <p>Document the changes made</p>
         {{ writesToForm }}
         <button type="submit">Save</button>
+    {% if note %}
     <a href="{% url 'accounts:medicalEntryProvider' note.pk %}">Cancel</a>
+    {% else %}
+    <a href="{% url 'accounts:viewPatient' patient.pk %}">Cancel</a>
+    {% endif %}
     </form>
 </section>
 {% endblock %}

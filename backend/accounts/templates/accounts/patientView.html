@@ -93,11 +93,11 @@
             <h3>Add an Entry</h3>
             <table border="1px solid black" border-collapse="collapse" style="width:600px; height:50px">
                 <tr>
-                    <td><a>Diagnosis</a></td>
-                    <td><a>Clinical Note</a></td>
-                    <td><a>Medication</a></td>
-                    <td><a>Lab Imaging Result</a></td>
-                    <td><a>Lab Text Result</a></td>
+                    <td><a href="{% url 'accounts:addDiagnosis' patient.pk %}">Diagnosis</a></td>
+                    <td><a href="{% url 'accounts:addClinicalNote' patient.pk %}">Clinical Note</a></td>
+                    <td><a href="{% url 'accounts:addMedication' patient.pk %}">Medication</a></td>
+                    <td><a href="{% url 'accounts:addImaging' patient.pk %}">Lab Imaging Result</a></td>
+                    <td><a href="{% url 'accounts:addLabText' patient.pk %}">Lab Text Result</a></td>
                 </tr>
             </table>
         </section>

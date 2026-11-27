@@ -181,6 +181,7 @@ class LabResultForm(forms.ModelForm):
     class Meta:
         model = LabResult
         fields = ["testDate", "testName", "resultDate"]
+        widgets = {"testDate": forms.DateInput(attrs={"type": "date"}), "resultDate": forms.DateInput(attrs={"type": "date"})}
 
 class ImagingForm(forms.ModelForm):
     class Meta:

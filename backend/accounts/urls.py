@@ -54,14 +54,19 @@ urlpatterns = [
 
     # clinical note
     path("view-patient/<int:pk>/edit-note", views.editClinicalNote, name="editClinicalNote"),
+    path("view-patient/<int:pk>/add-note", views.addClinicalNote, name="addClinicalNote"),
 
     # diagnosis
     path("view-patient/<int:pk>/edit-diagnosis", views.editDiagnosis, name="editDiagnosis"),
+    path("view-patient/<int:pk>/add-diagnosis", views.addDiagnosis, name="addDiagnosis"),
 
     # medication
     path("view-patient/<int:pk>/edit-medication", views.editMedication, name="editMedication"),
+    path("view-patient/<int:pk>/add-medication", views.addMedication, name="addMedication"),
 
     # lab rseults
     path("view-patient/<int:pk>/edit-imaging", views.editImaging, name="editImaging"),
+    path("view-patient/<int:pk>/add-imaging", views.addImaging, name="addImaging"),
     path("view-patient/<int:pk>/edit-lab-text", views.editLabText, name="editLabText"),
+    path("view-patient/<int:pk>/add-lab-text", views.addLabText, name="addLabText"),
 ]
