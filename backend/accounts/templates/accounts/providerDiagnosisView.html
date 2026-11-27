@@ -1,0 +1,34 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <a href="{% url 'accounts:viewPatient' entry.patient.pk %}" class="back-button">Back</a>
+    <div style="width: 800px; display: grid;">
+        <h1>Diagnosis Code: {{entry.diagnosis.diagnosisCode}}</h1>
+        <h2>Description:   </h2>
+        <section style="border: 2px solid black; place-items: center">
+            <p>{{entry.diagnosis.description}}</p>
+        </section>
+        <p>Diagnosis Date:    {{entry.diagnosis.diagnosisDate}}</p>
+
+        <h1>Audit information</h1>
+        <table border="1px solid black" border-collapse="collapse" style="width:100%">
+            <tr>
+                <th>Written by</th>
+                <th>Changes made</th>
+                <th>Timestamp</th>
+            </tr>
+            {% for log in audit_log %}
+            <tr>
+                <td>{{log.provider}}</td>
+                <td>{{log.changesMade}}</td>
+                <td>{{log.timestamp}}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+    
+    <div>
+        <a>Edit</a>
+        <a>Delete</a>
+    </div>
+{% endblock %}

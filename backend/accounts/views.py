@@ -107,6 +107,7 @@ def editPatientProfile(request):
         userForm = UserForm(instance=user)
         return render(request, "accounts/patientForm.html", {"patientForm": patientForm, "userForm": userForm})
 
+# provider functions
 @login_required
 def viewPatients(request):
     """View entire list of patients"""
@@ -145,7 +146,27 @@ def editProviderProfile(request):
         providerForm = ProviderForm(instance=provider)
         userForm = UserForm(instance=user)
         return render(request, "accounts/providerForm.html", {"providerForm": ProviderForm, "userForm": userForm})
+    
+@login_required
+def medicalEntryProvider(request, pk):
+    entry = get_object_or_404(MedicalHistoryEntry, pk=pk)
+    entryType = entry.entryType
 
+    audit_log = WritesTo.objects.filter(medicalHistory=pk)
+
+    if entryType == "diagnosis":
+        return render(request, "accounts/providerDiagnosisView.html", {"entry": entry, "audit_log": audit_log})
+    elif entryType == "clinicalNote":
+        return render(request, "accounts/providerClinicalView.html", {"entry": entry, "audit_log": audit_log})
+    elif entryType == "medication":
+        return render(request, "accounts/providerMedicationView.html", {"entry": entry, "audit_log": audit_log})
+    elif entryType == "labResult":
+        if entry.lab_result.labType == "imaging":
+            return render(request, "accounts/providerLabImageView.html", {"entry": entry, "audit_log": audit_log})
+        elif entry.lab_result.labType == "text":
+            return render(request, "accounts/providerLabTextView.html", {"entry": entry, "audit_log": audit_log})
+    else:
+        return redirect("/medical-history/")
 
 # CRUD for Emergency Contacts
 @login_required

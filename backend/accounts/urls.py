@@ -22,6 +22,7 @@ urlpatterns = [
     path("view-patients/<int:pk>", views.viewPatient, name="viewPatient"),
     path("settings-provider/", views.settingsProvider, name="settingsProvider"),
     path("settings-provider/edit-profile", views.editProviderProfile, name="editProviderProfile"),
+    path("provider/medical-history/<int:pk>/", views.medicalEntryProvider, name="medicalEntryProvider"),
 
     # emergency contacts
     path("settings/add-contact", views.addContact, name="addContact"),

@@ -83,13 +83,23 @@
                 {% for entry in patient.medical_history.all %}
                     <tr>
                         <th> {{entry.pk}} </th>
-                        <th> <a href="{% url 'accounts:medicalEntry' entry.pk %}"> {{entry.title}} </a></th>
+                        <th> <a href="{% url 'accounts:medicalEntryProvider' entry.pk %}"> {{entry.title}} </a></th>
                         <th> {{entry.entryType}} </th>
                         <th> {{entry.createdAt}} </th>
                     </tr>
                 {% endfor %}
             </table>
-            <a>Add an entry</a>
+            
+            <h3>Add an Entry</h3>
+            <table border="1px solid black" border-collapse="collapse" style="width:600px; height:50px">
+                <tr>
+                    <td><a>Diagnosis</a></td>
+                    <td><a>Clinical Note</a></td>
+                    <td><a>Medication</a></td>
+                    <td><a>Lab Imaging Result</a></td>
+                    <td><a>Lab Text Result</a></td>
+                </tr>
+            </table>
         </section>
     </div>
 {% endblock %}
