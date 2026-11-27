@@ -7,7 +7,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django import forms
 from django.db import transaction
 from .models import User, Patient, Provider, Allergy, Insurance, EmergencyContact, ProviderSpecialty
-from entries.models import Consent
+from entries.models import Consent, ClinicalNote, Diagnosis, MedicationHistory, MedicalHistoryEntry, WritesTo, LabResult, Imaging, TextResult
 
 
 class SignupForm(UserCreationForm):
@@ -147,3 +147,47 @@ class ProviderForm(forms.ModelForm):
     class Meta:
         model = Provider
         fields = ["type"]
+
+
+class MedicalHistoryEntryForm(forms.ModelForm):
+    class Meta:
+        model = MedicalHistoryEntry
+        fields = ["title"]
+
+class WritesToForm(forms.ModelForm):
+    class Meta:
+        model = WritesTo
+        fields = ["changesMade"]
+
+class DiagnosisForm(forms.ModelForm):
+    class Meta:
+        model = Diagnosis
+        fields = ["diagnosisCode", "description", "diagnosisDate"]
+        widgets = {"diagnosisDate": forms.DateInput(attrs={"type": "date"})}
+
+class ClinicalNoteForm(forms.ModelForm):
+    class Meta:
+        model = ClinicalNote
+        fields = ["date", "noteType", "description"]
+        widgets = {"date": forms.DateInput(attrs={"type": "date"})}
+
+class MedicationHistoryForm(forms.ModelForm):
+    class Meta:
+        model = MedicationHistory
+        fields = ["medicationName", "prescriptionDosage", "startDate", "endDate", "frequency"]
+        widgets = {"startDate": forms.DateInput(attrs={"type": "date"}), "endDate": forms.DateInput(attrs={"type": "date"})}
+
+class LabResultForm(forms.ModelForm):
+    class Meta:
+        model = LabResult
+        fields = ["testDate", "testName", "resultDate"]
+
+class ImagingForm(forms.ModelForm):
+    class Meta:
+        model = Imaging
+        fields = ["imageData"]
+
+class TextResultForm(forms.ModelForm):
+    class Meta:
+        model = TextResult
+        fields = ["rawText"]

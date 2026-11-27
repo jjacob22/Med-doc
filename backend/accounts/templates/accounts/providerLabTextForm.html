@@ -1,0 +1,17 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<section>
+    <h2>Edit Lab Text Result</h2>
+    <form method="POST">
+        {% csrf_token %}
+        {{ form }}
+        {{ textForm }}
+        {{ medicalForm }}
+        <p>Document the changes made</p>
+        {{ writesToForm }}
+        <button type="submit">Save</button>
+    <a href="{% url 'accounts:medicalEntryProvider' text.labResult.pk %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

@@ -27,9 +27,8 @@
             {% endfor %}
         </table>
     </div>
-    
+
     <div>
-        <a>Edit</a>
-        <a>Delete</a>
+        <a href="{% url 'accounts:editImaging' entry.lab_result.imaging_result.pk %}">Edit</a>
     </div>
 {% endblock %}

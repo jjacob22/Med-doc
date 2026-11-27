@@ -17,13 +17,6 @@ urlpatterns = [
     path("settings/", views.settingsPatient, name="settingsPatient"),
     path("settings/edit-profile", views.editPatientProfile, name="editPatientProfile"),
 
-    # provider urls
-    path("view-patients/", views.viewPatients, name="viewPatients"),
-    path("view-patients/<int:pk>", views.viewPatient, name="viewPatient"),
-    path("settings-provider/", views.settingsProvider, name="settingsProvider"),
-    path("settings-provider/edit-profile", views.editProviderProfile, name="editProviderProfile"),
-    path("provider/medical-history/<int:pk>/", views.medicalEntryProvider, name="medicalEntryProvider"),
-
     # emergency contacts
     path("settings/add-contact", views.addContact, name="addContact"),
     path("settings/<int:pk>/edit-contact", views.editContact, name="editContact"),
@@ -47,8 +40,28 @@ urlpatterns = [
     # view provider information
     path("provider/<int:pk>/", views.viewProvider, name="viewProvider"),
 
+    # provider urls
+    path("view-patients/", views.viewPatients, name="viewPatients"),
+    path("view-patients/<int:pk>", views.viewPatient, name="viewPatient"),
+    path("settings-provider/", views.settingsProvider, name="settingsProvider"),
+    path("settings-provider/edit-profile", views.editProviderProfile, name="editProviderProfile"),
+    path("provider/medical-history/<int:pk>/", views.medicalEntryProvider, name="medicalEntryProvider"),
+
     # specialties
     path("settings/add-specialty", views.addSpecialty, name="addSpecialty"),
     path("settings/<int:pk>/edit-specialty", views.editSpecialty, name="editSpecialty"),
-    path("settings/<int:pk>/delete-specialty", views.deleteSpecialty, name="deleteSpecialty")
+    path("settings/<int:pk>/delete-specialty", views.deleteSpecialty, name="deleteSpecialty"),
+
+    # clinical note
+    path("view-patient/<int:pk>/edit-note", views.editClinicalNote, name="editClinicalNote"),
+
+    # diagnosis
+    path("view-patient/<int:pk>/edit-diagnosis", views.editDiagnosis, name="editDiagnosis"),
+
+    # medication
+    path("view-patient/<int:pk>/edit-medication", views.editMedication, name="editMedication"),
+
+    # lab rseults
+    path("view-patient/<int:pk>/edit-imaging", views.editImaging, name="editImaging"),
+    path("view-patient/<int:pk>/edit-lab-text", views.editLabText, name="editLabText"),
 ]

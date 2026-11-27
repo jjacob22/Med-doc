@@ -1,0 +1,17 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<section>
+    <h2>Edit Lab Imaging Result</h2>
+    <form method="POST" enctype="multipart/form-data">
+        {% csrf_token %}
+        {{ form }}
+        {{ imageForm }}
+        {{ medicalForm }}
+        <p>Document the changes made</p>
+        {{ writesToForm }}
+        <button type="submit">Save</button>
+    <a href="{% url 'accounts:medicalEntryProvider' image.labResult.pk %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

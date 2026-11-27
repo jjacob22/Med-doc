@@ -1,14 +1,66 @@
-{% extends 'accounts/base.html' %}
-{% block content %}
-<section>
-    <h1>Confirm Delete</h1>
-    <p>
-        Are you sure you want to delete?
-    </p>
-    <form method="POST">
-        {% csrf_token %}
-        <button type="submit">Confirm</button>
-        <a href="{% url 'accounts:home' %}">Cancel</a>
-    </form>
-</section>
-{% endblock %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+
+    <style type="text/css">
+        .navbar {
+            width: 100%;
+            height: 150px;
+            position: fixed;
+            z-index: 1;
+            top: 0;
+            left: 0;
+            background-color: #CCCCFF;
+        }
+
+        .navbar a {
+            padding: 10px 10px 10px 10px;
+            padding-left: 50px;
+            padding-right: 20px;
+            font-size: 20px;
+            color: black;
+            right: 0;
+            display: center;
+        }
+
+        .navbar h1 {
+            padding-top: 20px;
+            margin-left: 20px;
+        }
+
+        .navbar a:hover {
+            color: white;
+        }
+
+        .container {
+            margin-top: 200px;
+            display: flex;
+            flex-wrap: wrap;
+        }
+    </style>
+
+    <title>Med-doc</title>
+  </head>
+
+  <body>
+    <div class="navbar">
+        <h1>Med-doc</h1>
+    </div>
+    
+    <div class="container" id="content", name="content">
+        <div>
+        <h1>Confirm Delete</h1>
+            <p>
+            Are you sure you want to delete?
+            </p>
+            <form method="POST">
+            {% csrf_token %}
+            <button type="submit">Confirm</button>
+            <a href="{% url 'accounts:home' %}">Cancel</a>
+        </form>
+        </div>
+    </div>
+
+    </body>
+</html>

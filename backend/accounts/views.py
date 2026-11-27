@@ -6,8 +6,8 @@ from django.db.models import Q
 from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
-from entries.models import Consent, MedicalHistoryEntry, WritesTo
-from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm
+from entries.models import Consent, MedicalHistoryEntry, WritesTo, Diagnosis, ClinicalNote, MedicationHistory, AccessTo, LabResult, Imaging, TextResult
+from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm, MedicalHistoryEntryForm, MedicationHistoryForm, DiagnosisForm, ClinicalNoteForm, WritesToForm, LabResultForm, ImagingForm, TextResultForm
 
 
 # Create your views here.
@@ -181,7 +181,7 @@ def addContact(request):
             return redirect("/")
     else:
         form = EmergencyContactForm()
-        return render(request, "accounts/emergencyContactForm.html", {"form": form})
+    return render(request, "accounts/emergencyContactForm.html", {"form": form})
 
 @login_required
 def editContact(request, pk):
@@ -195,7 +195,7 @@ def editContact(request, pk):
             return redirect("/")
     else:
         form = EmergencyContactForm(instance=contact)
-        return render(request, "accounts/emergencyContactForm.html", {"form": form})
+    return render(request, "accounts/emergencyContactForm.html", {"form": form})
 
 
 @login_required
@@ -222,7 +222,7 @@ def addAllergy(request):
             return redirect("/")
     else:
         form = AllergyForm()
-        return render(request, "accounts/allergyForm.html", {"form": form})
+    return render(request, "accounts/allergyForm.html", {"form": form})
 
 
 @login_required
@@ -237,7 +237,7 @@ def editAllergy(request, pk):
             return redirect("/")
     else:
         form = AllergyForm(instance=allergy)
-        return render(request, "accounts/allergyForm.html", {"form": form})
+    return render(request, "accounts/allergyForm.html", {"form": form})
 
 
 @login_required
@@ -264,7 +264,7 @@ def addInsurance(request):
             return redirect("/")
     else:
         form = InsuranceForm()
-        return render(request, "accounts/insuranceForm.html", {"form": form})
+    return render(request, "accounts/insuranceForm.html", {"form": form})
 
 @login_required
 def editInsurance(request, pk):
@@ -278,7 +278,7 @@ def editInsurance(request, pk):
             return redirect("/")
     else:
         form = InsuranceForm(instance=insurance)
-        return render(request, "accounts/insuranceForm.html", {"form": form})
+    return render(request, "accounts/insuranceForm.html", {"form": form})
 
 
 @login_required
@@ -315,7 +315,7 @@ def editConsent(request, pk):
             return redirect("/settings/")
     else:
         form = ConsentForm(instance=consent)
-        return render(request, "accounts/consentForm.html", {"form": form})
+    return render(request, "accounts/consentForm.html", {"form": form})
 
 @login_required
 def revokeConsent(request, pk):
@@ -341,7 +341,7 @@ def addSpecialty(request):
             return redirect("/")
     else:
         form = ProviderSpecialtyForm()
-        return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
+    return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
 
 @login_required
 def editSpecialty(request, pk):
@@ -355,7 +355,7 @@ def editSpecialty(request, pk):
             return redirect("/")
     else:
         form = ProviderSpecialtyForm(instance=specialty)
-        return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
+    return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
 
 @login_required
 def deleteSpecialty(request, pk):
@@ -366,3 +366,166 @@ def deleteSpecialty(request, pk):
         return redirect("/")
     else:
         return render(request, "accounts/confirmDelete.html", {})
+
+
+# clinical note CRUD
+@login_required
+@transaction.atomic
+def editClinicalNote(request, pk):
+    
+    note = get_object_or_404(ClinicalNote, pk=pk)
+
+    if request.method == "POST":
+        form = ClinicalNoteForm(request.POST, instance=note)
+        medicalForm = MedicalHistoryEntryForm(request.POST, instance=note.medicalHistoryEntry)
+        writesToForm = WritesToForm(request.POST)
+
+        if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid():
+            form.save()
+            medicalForm.save()
+
+            writes = writesToForm.save(commit=False)
+            writes.provider = request.user.provider
+            writes.medicalHistory = note.medicalHistoryEntry
+            writes.save()
+
+            log = AccessTo.objects.create(medicalHistory=note.medicalHistoryEntry, provider=request.user.provider)
+
+            return redirect("accounts:medicalEntryProvider", pk=note.pk)
+    else:
+        form = ClinicalNoteForm(instance=note)
+        medicalForm = MedicalHistoryEntryForm(instance=note.medicalHistoryEntry)
+        writesToForm = WritesToForm()
+    
+    return render(request, "accounts/providerClinicalNoteForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "note": note})
+
+# CRUD for Diagnosis
+@login_required
+@transaction.atomic
+def editDiagnosis(request, pk):
+    
+    diagnosis = get_object_or_404(Diagnosis, pk=pk)
+
+    if request.method == "POST":
+        form = DiagnosisForm(request.POST, instance=diagnosis)
+        medicalForm = MedicalHistoryEntryForm(request.POST, instance=diagnosis.medicalHistoryEntry)
+        writesToForm = WritesToForm(request.POST)
+
+        if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid():
+            form.save()
+            medicalForm.save()
+
+            writes = writesToForm.save(commit=False)
+            writes.provider = request.user.provider
+            writes.medicalHistory = diagnosis.medicalHistoryEntry
+            writes.save()
+
+            log = AccessTo.objects.create(medicalHistory=diagnosis.medicalHistoryEntry, provider=request.user.provider)
+
+            return redirect("accounts:medicalEntryProvider", pk=diagnosis.pk)
+    else:
+        form = DiagnosisForm(instance=diagnosis)
+        medicalForm = MedicalHistoryEntryForm(instance=diagnosis.medicalHistoryEntry)
+        writesToForm = WritesToForm()
+    
+    return render(request, "accounts/providerDiagnosisForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "diagnosis": diagnosis})
+
+# CRUD for Diagnosis
+@login_required
+@transaction.atomic
+def editMedication(request, pk):
+    
+    medication = get_object_or_404(MedicationHistory, pk=pk)
+
+    if request.method == "POST":
+        form = MedicationHistoryForm(request.POST, instance=medication)
+        medicalForm = MedicalHistoryEntryForm(request.POST, instance=medication.medicalHistoryEntry)
+        writesToForm = WritesToForm(request.POST)
+
+        if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid():
+            form.save()
+            medicalForm.save()
+
+            writes = writesToForm.save(commit=False)
+            writes.provider = request.user.provider
+            writes.medicalHistory = medication.medicalHistoryEntry
+            writes.save()
+
+            log = AccessTo.objects.create(medicalHistory=medication.medicalHistoryEntry, provider=request.user.provider)
+
+            return redirect("accounts:medicalEntryProvider", pk=medication.pk)
+    else:
+        form = MedicationHistoryForm(instance=medication)
+        medicalForm = MedicalHistoryEntryForm(instance=medication.medicalHistoryEntry)
+        writesToForm = WritesToForm()
+    
+    return render(request, "accounts/providerMedicationForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "medication": medication})
+
+# CRUD for Lab Results
+@login_required
+@transaction.atomic
+def editImaging(request, pk):
+    
+    image = get_object_or_404(Imaging, pk=pk)
+
+    if request.method == "POST":
+        form = LabResultForm(request.POST, instance=image.labResult)
+        imageForm = ImagingForm(request.POST, request.FILES, instance=image)
+        medicalForm = MedicalHistoryEntryForm(request.POST, instance=image.labResult.medicalHistoryEntry)
+        writesToForm = WritesToForm(request.POST)
+
+        if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid() and imageForm.is_valid():
+            form.save()
+            imageForm.save()
+            medicalForm.save()
+
+            writes = writesToForm.save(commit=False)
+            writes.provider = request.user.provider
+            writes.medicalHistory = image.labResult.medicalHistoryEntry
+            writes.save()
+
+            log = AccessTo.objects.create(medicalHistory=image.labResult.medicalHistoryEntry, provider=request.user.provider)
+
+            return redirect("accounts:medicalEntryProvider", pk=image.labResult.pk)
+    else:
+        form = LabResultForm(instance=image.labResult)
+        imageForm = ImagingForm(instance=image)
+        medicalForm = MedicalHistoryEntryForm(instance=image.labResult.medicalHistoryEntry)
+        writesToForm = WritesToForm()
+    
+    return render(request, "accounts/providerImagingForm.html", {"form": form, "imageForm": imageForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "image": image})
+
+@login_required
+@transaction.atomic
+def editLabText(request, pk):
+    
+    text = get_object_or_404(TextResult, pk=pk)
+
+    if request.method == "POST":
+        form = LabResultForm(request.POST, instance=text.labResult)
+        textForm = TextResultForm(request.POST, instance=text)
+        medicalForm = MedicalHistoryEntryForm(request.POST, instance=text.labResult.medicalHistoryEntry)
+        writesToForm = WritesToForm(request.POST)
+
+        if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid() and textForm.is_valid():
+            form.save()
+            textForm.save()
+            medicalForm.save()
+
+            writes = writesToForm.save(commit=False)
+            writes.provider = request.user.provider
+            writes.medicalHistory = text.labResult.medicalHistoryEntry
+            writes.save()
+
+            log = AccessTo.objects.create(medicalHistory=text.labResult.medicalHistoryEntry, provider=request.user.provider)
+
+            return redirect("accounts:medicalEntryProvider", pk=text.labResult.pk)
+    else:
+        form = LabResultForm(instance=text.labResult)
+        textForm = TextResultForm(instance=text)
+        medicalForm = MedicalHistoryEntryForm(instance=text.labResult.medicalHistoryEntry)
+        writesToForm = WritesToForm()
+    
+    return render(request, "accounts/providerLabTextForm.html", {"form": form, "textForm": textForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "text": text})
+
+
