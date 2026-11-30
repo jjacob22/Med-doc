@@ -5,11 +5,16 @@ from django.test import TestCase
 
 from accounts.models import Patient, Provider, User
 from .models import (
+    AccessTo,
+    ClinicalNote,
     Consent,
     Diagnosis,
+    Imaging,
     LabResult,
     MedicalHistoryEntry,
     MedicationHistory,
+    TextResult,
+    WritesTo,
 )
 
 
@@ -145,3 +150,123 @@ class EntryConstraintTests(TestCase):
         self.assertFalse(Diagnosis.objects.filter(pk=entry.pk).exists())
         self.assertFalse(Consent.objects.filter(pk=consent.pk).exists())
         self.assertTrue(User.objects.filter(pk=patient_user_id).exists())
+
+    def test_deleting_entry_cascades_to_each_medical_history_subtype(self):
+        diagnosis_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Diagnosis",
+            entryType=MedicalHistoryEntry.EntryType.DIAGNOSIS,
+        )
+        diagnosis = Diagnosis.objects.create(
+            medicalHistoryEntry=diagnosis_entry,
+            diagnosisCode="A00",
+            description="Test diagnosis",
+            diagnosisDate=date(2025, 1, 1),
+        )
+
+        note_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Clinical note",
+            entryType=MedicalHistoryEntry.EntryType.CLINICALNOTE,
+        )
+        note = ClinicalNote.objects.create(
+            medicalHistoryEntry=note_entry,
+            date=date(2025, 1, 1),
+            noteType="Visit",
+            description="Test note",
+        )
+
+        medication_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Medication",
+            entryType=MedicalHistoryEntry.EntryType.MEDICATION,
+        )
+        medication = MedicationHistory.objects.create(
+            medicalHistoryEntry=medication_entry,
+            medicationName="Test medication",
+            prescriptionDosage="10 mg",
+            startDate=date(2025, 1, 1),
+            frequency="Daily",
+        )
+
+        text_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Text lab",
+            entryType=MedicalHistoryEntry.EntryType.LABRESULT,
+        )
+        text_lab = LabResult.objects.create(
+            medicalHistoryEntry=text_entry,
+            testDate=date(2025, 1, 1),
+            testName="Text test",
+            labType=LabResult.LabType.TEXT,
+        )
+        text_result = TextResult.objects.create(labResult=text_lab, rawText="Test result")
+
+        image_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Image lab",
+            entryType=MedicalHistoryEntry.EntryType.LABRESULT,
+        )
+        image_lab = LabResult.objects.create(
+            medicalHistoryEntry=image_entry,
+            testDate=date(2025, 1, 1),
+            testName="Image test",
+            labType=LabResult.LabType.IMAGING,
+        )
+        image_result = Imaging.objects.create(
+            labResult=image_lab,
+            imageData="test-image.jpg",
+        )
+
+        AccessTo.objects.create(medicalHistory=diagnosis_entry, provider=self.provider)
+        WritesTo.objects.create(
+            medicalHistory=diagnosis_entry,
+            provider=self.provider,
+            changesMade="Created test record",
+        )
+        entries = (
+            diagnosis_entry,
+            note_entry,
+            medication_entry,
+            text_entry,
+            image_entry,
+        )
+
+        for entry in entries:
+            entry.delete()
+
+        self.assertFalse(Diagnosis.objects.filter(pk=diagnosis.pk).exists())
+        self.assertFalse(ClinicalNote.objects.filter(pk=note.pk).exists())
+        self.assertFalse(MedicationHistory.objects.filter(pk=medication.pk).exists())
+        self.assertFalse(LabResult.objects.filter(pk__in=[text_lab.pk, image_lab.pk]).exists())
+        self.assertFalse(TextResult.objects.filter(pk=text_result.pk).exists())
+        self.assertFalse(Imaging.objects.filter(pk=image_result.pk).exists())
+        self.assertFalse(AccessTo.objects.filter(medicalHistory=diagnosis_entry.pk).exists())
+        self.assertFalse(WritesTo.objects.filter(medicalHistory=diagnosis_entry.pk).exists())
+
+    def test_deleting_provider_cascades_to_consent_and_audit_rows(self):
+        entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Diagnosis",
+            entryType=MedicalHistoryEntry.EntryType.DIAGNOSIS,
+        )
+        consent = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=date(2025, 1, 1),
+            confirmationMethod="Online",
+        )
+        access = AccessTo.objects.create(medicalHistory=entry, provider=self.provider)
+        write = WritesTo.objects.create(
+            medicalHistory=entry,
+            provider=self.provider,
+            changesMade="Created test record",
+        )
+        provider_id = self.provider.pk
+
+        self.provider_user.delete()
+
+        self.assertFalse(Consent.objects.filter(pk=consent.pk).exists())
+        self.assertFalse(AccessTo.objects.filter(pk=access.pk).exists())
+        self.assertFalse(WritesTo.objects.filter(pk=write.pk).exists())
+        self.assertFalse(Provider.objects.filter(pk=provider_id).exists())
