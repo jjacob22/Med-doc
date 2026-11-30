@@ -18,6 +18,19 @@ class Consent(models.Model):
     patient = models.ForeignKey(Patient, on_delete=models.CASCADE, related_name='patient_consent')
     provider = models.ForeignKey(Provider, on_delete=models.CASCADE, related_name='provider_consent')
 
+    class Meta:
+        # Enforce consent validity in the database, not only in application forms.
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(endDate__isnull=True) | models.Q(endDate__gte=models.F("startDate")),
+                name="consent_end_date_on_or_after_start",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=["active", "revoked", "expired"]),
+                name="consent_status_is_valid",
+            ),
+        ]
+
     def __str__(self):
         return f"{self.patient} gives {self.provider} consent"
 
@@ -37,6 +50,16 @@ class MedicalHistoryEntry(models.Model):
     title = models.CharField(max_length=255, blank=True)
     entryType = models.CharField(max_length=30, choices=EntryType.choices, null=True)
     createdAt = models.DateField(auto_now_add=True)
+
+    class Meta:
+        # Choices are enforced by forms unless a matching database check is added.
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(entryType__isnull=True)
+                | models.Q(entryType__in=["diagnosis", "labResult", "clinicalNote", "medication"]),
+                name="medical_entry_type_is_valid",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.patient} {self.title} {self.entryType} {self.createdAt}"
@@ -64,6 +87,15 @@ class MedicationHistory(models.Model):
     medicalHistoryEntry = models.OneToOneField(MedicalHistoryEntry, on_delete=models.CASCADE, primary_key=True,
                                             related_name="medication")
 
+    class Meta:
+        # An open-ended prescription has no end date; otherwise it cannot end before it starts.
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(endDate__isnull=True) | models.Q(endDate__gte=models.F("startDate")),
+                name="medication_end_date_on_or_after_start",
+            ),
+        ]
+
     def __str__(self):
         return f"{self.medicationName}"
 
@@ -90,6 +122,16 @@ class LabResult(models.Model):
 
     medicalHistoryEntry = models.OneToOneField(MedicalHistoryEntry, on_delete=models.CASCADE, primary_key=True,
                                             related_name="lab_result")
+
+    class Meta:
+        # Keep the database constraint aligned with the two supported lab-result subtypes.
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(labType__isnull=True)
+                | models.Q(labType__in=["imaging", "text"]),
+                name="lab_result_type_is_valid",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.testName} {self.testDate}"
