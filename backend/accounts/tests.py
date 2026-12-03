@@ -1,12 +1,15 @@
+import tempfile
 from datetime import date, timedelta
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from entries.models import Consent, Diagnosis, MedicalHistoryEntry
+from entries.models import AccessTo, Consent, Diagnosis, Imaging, LabResult, MedicalHistoryEntry, WritesTo
 
+from .forms import ImagingForm
 from .models import (
     Allergy,
     EmergencyContact,
@@ -329,4 +332,144 @@ class RBACAndConsentPermissionTests(TestCase):
         )
         for url in consent_urls:
             self.assertEqual(self.client.get(url).status_code, 200)
+
+
+class ImagingUploadAndAccessTests(TestCase):
+    """Verify PDF/PNG/JPEG upload validation, atomic persistence, and viewer RBAC."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="img-patient",
+            email="img-patient@example.test",
+            password="test-password",
+            phoneNumber="403-555-3001",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="523456789",
+            dob=date(1991, 2, 2),
+            address="100 Main St",
+        )
+        self.other_patient_user = User.objects.create_user(
+            username="img-other-patient",
+            email="img-other-patient@example.test",
+            password="test-password",
+            phoneNumber="403-555-3002",
+        )
+        self.other_patient = Patient.objects.create(
+            user=self.other_patient_user,
+            healthcareNumber="623456789",
+            dob=date(1993, 4, 4),
+            address="200 Main St",
+        )
+        self.provider_user = User.objects.create_user(
+            username="img-provider",
+            email="img-provider@example.test",
+            password="test-password",
+            phoneNumber="403-555-4001",
+        )
+        self.provider = Provider.objects.create(
+            user=self.provider_user,
+            type="Radiologist",
+            licenceNo="LIC-IMG-1",
+        )
+        self.unconsented_provider_user = User.objects.create_user(
+            username="img-other-provider",
+            email="img-other-provider@example.test",
+            password="test-password",
+            phoneNumber="403-555-4002",
+        )
+        self.unconsented_provider = Provider.objects.create(
+            user=self.unconsented_provider_user,
+            type="Physician",
+            licenceNo="LIC-IMG-2",
+        )
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+
+    def test_imaging_form_accepts_pdf_png_jpeg_and_rejects_unsupported(self):
+        valid_files = [
+            SimpleUploadedFile("scan.pdf", b"%PDF-1.4\n%fake", content_type="application/pdf"),
+            SimpleUploadedFile("scan.png", b"\x89PNG\r\n\x1a\nfake", content_type="image/png"),
+            SimpleUploadedFile("scan.jpeg", b"\xff\xd8\xff\xe0fake", content_type="image/jpeg"),
+        ]
+        for uploaded in valid_files:
+            form = ImagingForm(data={}, files={"imageData": uploaded})
+            self.assertTrue(form.is_valid(), form.errors)
+
+        invalid_files = [
+            SimpleUploadedFile("notes.txt", b"plain text", content_type="text/plain"),
+            SimpleUploadedFile("spoof.jpg", b"not really a jpeg", content_type="image/jpeg"),
+        ]
+        for uploaded in invalid_files:
+            form = ImagingForm(data={}, files={"imageData": uploaded})
+            self.assertFalse(form.is_valid())
+            self.assertIn("imageData", form.errors)
+
+    def test_add_imaging_and_authorized_file_viewer(self):
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                self.client.force_login(self.provider_user)
+                pdf_file = SimpleUploadedFile(
+                    "chest_xray.pdf",
+                    b"%PDF-1.4\n%test-pdf",
+                    content_type="application/pdf",
+                )
+                response = self.client.post(
+                    reverse("accounts:addImaging", args=[self.patient.pk]),
+                    data={
+                        "title": "Chest X-Ray",
+                        "testName": "Chest X-Ray PA",
+                        "testDate": self.today.isoformat(),
+                        "changesMade": "Uploaded chest x-ray PDF",
+                        "imageData": pdf_file,
+                    },
+                )
+                self.assertEqual(response.status_code, 302)
+
+                imaging = Imaging.objects.get()
+                self.assertEqual(imaging.labResult.labType, LabResult.LabType.IMAGING)
+                self.assertTrue(
+                    WritesTo.objects.filter(
+                        medicalHistory=imaging.labResult.medicalHistoryEntry,
+                        provider=self.provider,
+                    ).exists()
+                )
+                self.assertTrue(
+                    AccessTo.objects.filter(
+                        medicalHistory=imaging.labResult.medicalHistoryEntry,
+                        provider=self.provider,
+                    ).exists()
+                )
+
+                open_url = reverse("accounts:openImagingFile", args=[imaging.pk])
+
+                # Consented provider -> 200 PDF
+                provider_open = self.client.get(open_url)
+                self.assertEqual(provider_open.status_code, 200)
+                self.assertEqual(provider_open["Content-Type"], "application/pdf")
+                self.assertTrue(provider_open.content.startswith(b"%PDF-1.4"))
+
+                # Owning patient -> 200 PDF
+                self.client.force_login(self.patient_user)
+                patient_open = self.client.get(open_url)
+                self.assertEqual(patient_open.status_code, 200)
+                self.assertEqual(patient_open["Content-Type"], "application/pdf")
+                self.assertTrue(patient_open.content.startswith(b"%PDF-1.4"))
+
+                # Other patient -> 403
+                self.client.force_login(self.other_patient_user)
+                self.assertEqual(self.client.get(open_url).status_code, 403)
+
+                # Unconsented provider -> 403
+                self.client.force_login(self.unconsented_provider_user)
+                self.assertEqual(self.client.get(open_url).status_code, 403)
+
 

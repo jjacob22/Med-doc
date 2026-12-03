@@ -67,6 +67,7 @@ urlpatterns = [
     # lab rseults
     path("view-patient/<int:pk>/edit-imaging", views.editImaging, name="editImaging"),
     path("view-patient/<int:pk>/add-imaging", views.addImaging, name="addImaging"),
+    path("imaging/<int:pk>/open/", views.openImagingFile, name="openImagingFile"),
     path("view-patient/<int:pk>/edit-lab-text", views.editLabText, name="editLabText"),
     path("view-patient/<int:pk>/add-lab-text", views.addLabText, name="addLabText"),
 ]

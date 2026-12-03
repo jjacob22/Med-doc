@@ -5,9 +5,26 @@ django db transactions for atomic updates to the database
 """
 from django.contrib.auth.forms import UserCreationForm
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
+import mimetypes
+import os
 from .models import User, Patient, Provider, Allergy, Insurance, EmergencyContact, ProviderSpecialty
 from entries.models import Consent, ClinicalNote, Diagnosis, MedicationHistory, MedicalHistoryEntry, WritesTo, LabResult, Imaging, TextResult
+
+ALLOWED_IMAGING_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg"}
+ALLOWED_IMAGING_MIME_MAP = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+ALLOWED_IMAGING_MAGIC_PREFIXES = {
+    ".pdf": (b"%PDF-",),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+}
 
 
 class SignupForm(UserCreationForm):
@@ -184,9 +201,58 @@ class LabResultForm(forms.ModelForm):
         widgets = {"testDate": forms.DateInput(attrs={"type": "date"}), "resultDate": forms.DateInput(attrs={"type": "date"})}
 
 class ImagingForm(forms.ModelForm):
+    """Form for lab imaging uploads restricted to PDF, PNG, and JPEG files."""
+
     class Meta:
         model = Imaging
         fields = ["imageData"]
+        widgets = {
+            "imageData": forms.ClearableFileInput(
+                attrs={
+                    "accept": ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                }
+            )
+        }
+
+    def clean_imageData(self):
+        uploaded = self.cleaned_data.get("imageData")
+        if not isinstance(uploaded, UploadedFile):
+            return uploaded
+
+        ext = os.path.splitext(uploaded.name or "")[1].lower()
+        if ext not in ALLOWED_IMAGING_EXTENSIONS:
+            raise forms.ValidationError(
+                "Unsupported file format. Only PDF, PNG, and JPEG files are allowed."
+            )
+
+        expected_mime = ALLOWED_IMAGING_MIME_MAP[ext]
+        content_type = (getattr(uploaded, "content_type", "") or "").lower().split(";")[0].strip()
+        if not content_type:
+            guessed_mime, _ = mimetypes.guess_type(uploaded.name)
+            content_type = (guessed_mime or "").lower()
+
+        if content_type != expected_mime:
+            raise forms.ValidationError(
+                "Unsupported file format. Only PDF, PNG, and JPEG files are allowed."
+            )
+
+        prefixes = ALLOWED_IMAGING_MAGIC_PREFIXES[ext]
+        max_len = max(len(prefix) for prefix in prefixes)
+        current_pos = uploaded.tell() if hasattr(uploaded, "tell") else 0
+        try:
+            if hasattr(uploaded, "seek"):
+                uploaded.seek(0)
+            header = uploaded.read(max_len)
+        finally:
+            if hasattr(uploaded, "seek"):
+                uploaded.seek(current_pos)
+
+        if not any(header.startswith(prefix) for prefix in prefixes):
+            raise forms.ValidationError(
+                "Unsupported file format. Only PDF, PNG, and JPEG files are allowed."
+            )
+
+        return uploaded
 
 class TextResultForm(forms.ModelForm):
     class Meta:

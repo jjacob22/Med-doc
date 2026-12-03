@@ -1,5 +1,6 @@
+import os
 from django.shortcuts import render, HttpResponse, redirect, get_object_or_404
-from django.http import HttpResponseForbidden
+from django.http import Http404, HttpResponseForbidden
 from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
 from django.utils import timezone
@@ -13,7 +14,14 @@ from .permissions import (
     resolve_patient_from_entry_pk,
 )
 from entries.models import Consent, MedicalHistoryEntry, WritesTo, Diagnosis, ClinicalNote, MedicationHistory, AccessTo, LabResult, Imaging, TextResult
-from entries.services import expire_stale_consents, get_active_consents
+from entries.services import (
+    create_imaging_entry,
+    expire_stale_consents,
+    get_active_consents,
+    get_imaging_content_type,
+    has_active_consent,
+    update_imaging_entry,
+)
 from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm, MedicalHistoryEntryForm, MedicationHistoryForm, DiagnosisForm, ClinicalNoteForm, WritesToForm, LabResultForm, ImagingForm, TextResultForm
 
 
@@ -77,7 +85,8 @@ def medicalEntry(request, pk):
         return render(request, "accounts/medicationView.html", {"entry": entry, "audit_log": audit_log})
     elif entryType == "labResult":
         if entry.lab_result.labType == "imaging":
-            return render(request, "accounts/labImageView.html", {"entry": entry, "audit_log": audit_log})
+            is_pdf = entry.lab_result.imaging_result.imageData.name.lower().endswith(".pdf")
+            return render(request, "accounts/labImageView.html", {"entry": entry, "audit_log": audit_log, "is_pdf": is_pdf})
         elif entry.lab_result.labType == "text":
             return render(request, "accounts/labTextView.html", {"entry": entry, "audit_log": audit_log})
     else:
@@ -167,7 +176,8 @@ def medicalEntryProvider(request, pk):
         return render(request, "accounts/providerMedicationView.html", {"entry": entry, "audit_log": audit_log})
     elif entryType == "labResult":
         if entry.lab_result.labType == "imaging":
-            return render(request, "accounts/providerLabImageView.html", {"entry": entry, "audit_log": audit_log})
+            is_pdf = entry.lab_result.imaging_result.imageData.name.lower().endswith(".pdf")
+            return render(request, "accounts/providerLabImageView.html", {"entry": entry, "audit_log": audit_log, "is_pdf": is_pdf})
         elif entry.lab_result.labType == "text":
             return render(request, "accounts/providerLabTextView.html", {"entry": entry, "audit_log": audit_log})
     else:
@@ -579,7 +589,6 @@ def editMedication(request, pk):
 
 # CRUD for Lab Results
 @active_consent_required
-@transaction.atomic
 def addImaging(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
     if request.method == "POST":
@@ -589,29 +598,14 @@ def addImaging(request, pk):
         writesToForm = WritesToForm(request.POST)
 
         if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid() and imageForm.is_valid():
-            lab = form.save(commit=False)
-            medicalEntry = medicalForm.save(commit=False)
-            image = imageForm.save(commit=False)
-
-            lab.medicalHistoryEntry = medicalEntry
-
-            medicalEntry.patient_id = pk
-            medicalEntry.entryType = "labResult"
-            medicalEntry.save()
-
-            lab.labType = "imaging"
-            lab.save()
-
-            image.labResult = lab
-            image.save()
-
-            writes = writesToForm.save(commit=False)
-            writes.provider = request.user.provider
-            writes.medicalHistory = medicalEntry
-            writes.save()
-
-            log = AccessTo.objects.create(medicalHistory=lab.medicalHistoryEntry, provider=request.user.provider)
-
+            create_imaging_entry(
+                patient=patient,
+                provider=request.user.provider,
+                medical_entry=medicalForm.save(commit=False),
+                lab_result=form.save(commit=False),
+                imaging=imageForm.save(commit=False),
+                writes_to=writesToForm.save(commit=False),
+            )
             return redirect("accounts:viewPatient", pk=pk)
     else:
         form = LabResultForm()
@@ -622,7 +616,6 @@ def addImaging(request, pk):
     return render(request, "accounts/providerImagingForm.html", {"form": form, "imageForm": imageForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "patient": patient})
 
 @active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
-@transaction.atomic
 def editImaging(request, pk):
     
     image = get_object_or_404(Imaging, pk=pk)
@@ -634,17 +627,13 @@ def editImaging(request, pk):
         writesToForm = WritesToForm(request.POST)
 
         if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid() and imageForm.is_valid():
-            form.save()
-            imageForm.save()
-            medicalForm.save()
-
-            writes = writesToForm.save(commit=False)
-            writes.provider = request.user.provider
-            writes.medicalHistory = image.labResult.medicalHistoryEntry
-            writes.save()
-
-            log = AccessTo.objects.create(medicalHistory=image.labResult.medicalHistoryEntry, provider=request.user.provider)
-
+            update_imaging_entry(
+                provider=request.user.provider,
+                medical_form=medicalForm,
+                lab_form=form,
+                imaging_form=imageForm,
+                writes_to=writesToForm.save(commit=False),
+            )
             return redirect("accounts:medicalEntryProvider", pk=image.labResult.pk)
     else:
         form = LabResultForm(instance=image.labResult)
@@ -653,6 +642,36 @@ def editImaging(request, pk):
         writesToForm = WritesToForm()
     
     return render(request, "accounts/providerImagingForm.html", {"form": form, "imageForm": imageForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "image": image})
+
+
+@login_required
+def openImagingFile(request, pk):
+    """Stream an imaging attachment inline only to its owning patient or consented provider."""
+    imaging = get_object_or_404(
+        Imaging.objects.select_related("labResult__medicalHistoryEntry__patient"),
+        pk=pk,
+    )
+    entry = imaging.labResult.medicalHistoryEntry
+
+    is_owning_patient = hasattr(request.user, "patient") and entry.patient_id == request.user.patient.pk
+    is_consented_provider = hasattr(request.user, "provider") and has_active_consent(
+        request.user.provider,
+        entry.patient,
+    )
+    if not (is_owning_patient or is_consented_provider):
+        return HttpResponseForbidden("You do not have permission to open this imaging file.")
+
+    if not imaging.imageData or not imaging.imageData.storage.exists(imaging.imageData.name):
+        raise Http404("Imaging file not found.")
+
+    with imaging.imageData.open("rb") as imaging_file:
+        response = HttpResponse(
+            imaging_file.read(),
+            content_type=get_imaging_content_type(imaging),
+        )
+    filename = os.path.basename(imaging.imageData.name)
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
+    return response
 
 
 @active_consent_required

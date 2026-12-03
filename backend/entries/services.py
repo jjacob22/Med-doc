@@ -1,9 +1,12 @@
-"""Domain services for consent lifecycle management and active-consent queries."""
+"""Domain services for consent lifecycle management and clinical record operations."""
 
+import os
+
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import Consent
+from .models import AccessTo, Consent, Imaging, LabResult, MedicalHistoryEntry, WritesTo
 
 
 def expire_stale_consents(*, patient=None, provider=None, today=None) -> int:
@@ -57,3 +60,52 @@ def has_active_consent(provider, patient, *, today=None) -> bool:
         provider=provider,
         today=today,
     ).exists()
+
+
+def get_imaging_content_type(imaging: Imaging) -> str:
+    """Resolve the HTTP Content-Type for a stored imaging attachment by extension."""
+    ext = os.path.splitext(imaging.imageData.name or "")[1].lower()
+    content_types = {
+        ".pdf": "application/pdf",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+    }
+    return content_types.get(ext, "application/octet-stream")
+
+
+@transaction.atomic
+def create_imaging_entry(*, patient, provider, medical_entry, lab_result, imaging, writes_to) -> Imaging:
+    """Persist a new imaging lab result and its audit records in one atomic transaction."""
+    medical_entry.patient = patient
+    medical_entry.entryType = MedicalHistoryEntry.EntryType.LABRESULT
+    medical_entry.save()
+
+    lab_result.medicalHistoryEntry = medical_entry
+    lab_result.labType = LabResult.LabType.IMAGING
+    lab_result.save()
+
+    imaging.labResult = lab_result
+    imaging.save()
+
+    writes_to.provider = provider
+    writes_to.medicalHistory = medical_entry
+    writes_to.save()
+
+    AccessTo.objects.create(medicalHistory=medical_entry, provider=provider)
+    return imaging
+
+
+@transaction.atomic
+def update_imaging_entry(*, provider, medical_form, lab_form, imaging_form, writes_to) -> Imaging:
+    """Update an existing imaging lab result and record audit entries atomically."""
+    lab_result = lab_form.save()
+    imaging = imaging_form.save()
+    medical_entry = medical_form.save()
+
+    writes_to.provider = provider
+    writes_to.medicalHistory = medical_entry
+    writes_to.save()
+
+    AccessTo.objects.create(medicalHistory=medical_entry, provider=provider)
+    return imaging
