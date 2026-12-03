@@ -7,6 +7,7 @@ from django.contrib.auth.forms import UserCreationForm
 from django import forms
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
+from django.utils import timezone
 import mimetypes
 import os
 from .models import User, Patient, Provider, Allergy, Insurance, EmergencyContact, ProviderSpecialty
@@ -258,3 +259,45 @@ class TextResultForm(forms.ModelForm):
     class Meta:
         model = TextResult
         fields = ["rawText"]
+
+
+class ConsentRequestForm(forms.Form):
+    """Form for providers to send a consent request to a patient."""
+
+    reason = forms.CharField(
+        max_length=500,
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
+    requested_end_date = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    def clean_requested_end_date(self):
+        end_date = self.cleaned_data.get("requested_end_date")
+        if end_date and end_date < timezone.localdate():
+            raise forms.ValidationError("Requested end date cannot be in the past.")
+        return end_date
+
+
+class ReferralRequestForm(forms.Form):
+    """Form for consented providers to log a specialist referral request."""
+
+    URGENCY_CHOICES = [
+        ("routine", "Routine"),
+        ("urgent", "Urgent"),
+        ("stat", "STAT"),
+    ]
+
+    referred_provider = forms.ModelChoiceField(
+        queryset=Provider.objects.select_related("user").order_by(
+            "user__last_name",
+            "user__first_name",
+        )
+    )
+    specialty = forms.CharField(max_length=99)
+    urgency = forms.ChoiceField(choices=URGENCY_CHOICES, initial="routine")
+    reason = forms.CharField(
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )

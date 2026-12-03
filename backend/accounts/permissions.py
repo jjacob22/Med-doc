@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404
 from entries.models import MedicalHistoryEntry
 from entries.services import has_active_consent
 
-from .models import Patient
+from .models import Allergy, Patient
 
 
 def resolve_patient_from_pk(request, *args, pk=None, **kwargs) -> Patient:
@@ -32,6 +32,19 @@ def resolve_patient_from_entry_pk(request, *args, pk=None, **kwargs) -> Patient:
         pk=pk,
     )
     return entry.patient
+
+
+def resolve_patient_from_allergy_pk(request, *args, pk=None, **kwargs) -> Patient:
+    """Resolve the owning patient from an ``Allergy`` record's ``pk``.
+
+    Allows provider allergy edit and delete routes to reuse ``@active_consent_required``
+    without duplicating consent lookups inside views.
+    """
+    allergy = get_object_or_404(
+        Allergy.objects.select_related("patient"),
+        pk=pk,
+    )
+    return allergy.patient
 
 
 def patient_required(view_func):

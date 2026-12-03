@@ -1,10 +1,11 @@
 from datetime import date, timedelta
 
+from django.core import mail
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from accounts.models import Patient, Provider, User
+from accounts.models import Allergy, Patient, Provider, User
 from .models import (
     AccessTo,
     ClinicalNote,
@@ -17,7 +18,15 @@ from .models import (
     TextResult,
     WritesTo,
 )
-from .services import expire_stale_consents, has_active_consent
+from .services import (
+    add_patient_allergy,
+    create_consent_request,
+    create_referral_request,
+    delete_patient_allergy,
+    expire_stale_consents,
+    has_active_consent,
+    update_patient_allergy,
+)
 
 
 class EntryConstraintTests(TestCase):
@@ -388,4 +397,106 @@ class ConsentServiceTests(TestCase):
             confirmationMethod="Online",
         )
         self.assertTrue(has_active_consent(self.provider, self.patient, today=self.today))
+
+
+class ProviderWorkflowServiceTests(TestCase):
+    """Verify consent requests, referral requests, and audited allergy services."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="svc-patient",
+            email="svc-patient@example.test",
+            password="test-password",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="823456789",
+            dob=date(1992, 7, 7),
+        )
+        self.provider_user = User.objects.create_user(
+            username="svc-provider",
+            email="svc-provider@example.test",
+            password="test-password",
+        )
+        self.provider = Provider.objects.create(
+            user=self.provider_user,
+            type="Physician",
+            licenceNo="LIC-SVC-1",
+        )
+        self.specialist_user = User.objects.create_user(
+            username="svc-specialist",
+            email="svc-specialist@example.test",
+            password="test-password",
+        )
+        self.specialist = Provider.objects.create(
+            user=self.specialist_user,
+            type="Specialist",
+            licenceNo="LIC-SVC-2",
+        )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_create_consent_request_sends_email_and_skips_if_active(self):
+        sent, _ = create_consent_request(
+            provider=self.provider,
+            patient=self.patient,
+            reason="Need to review lab history",
+            requested_end_date=self.today + timedelta(days=30),
+        )
+        self.assertTrue(sent)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.patient_user.email])
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        sent_again, _ = create_consent_request(
+            provider=self.provider,
+            patient=self.patient,
+            reason="Duplicate",
+        )
+        self.assertFalse(sent_again)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_create_referral_request_and_allergy_crud_audit_trail(self):
+        entry = create_referral_request(
+            patient=self.patient,
+            provider=self.provider,
+            referred_provider=self.specialist,
+            specialty="Cardiology",
+            urgency="urgent",
+            reason="Persistent palpitations",
+        )
+        self.assertEqual(entry.entryType, MedicalHistoryEntry.EntryType.CLINICALNOTE)
+        self.assertEqual(entry.clinical_note.noteType, "Referral Request")
+        self.assertTrue(WritesTo.objects.filter(medicalHistory=entry, provider=self.provider).exists())
+        self.assertTrue(AccessTo.objects.filter(medicalHistory=entry, provider=self.provider).exists())
+
+        allergy = add_patient_allergy(
+            patient=self.patient,
+            provider=self.provider,
+            allergen="Penicillin",
+            severity="Severe",
+        )
+        self.assertEqual(Allergy.objects.count(), 1)
+        self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Penicillin").exists())
+
+        update_patient_allergy(
+            allergy=allergy,
+            provider=self.provider,
+            allergen="Amoxicillin",
+            severity="Moderate",
+        )
+        allergy.refresh_from_db()
+        self.assertEqual(allergy.allergen, "Amoxicillin")
+        self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Amoxicillin").exists())
+
+        delete_patient_allergy(allergy=allergy, provider=self.provider)
+        self.assertEqual(Allergy.objects.count(), 0)
+        self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Deleted allergy").exists())
+
 

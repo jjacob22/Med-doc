@@ -1,6 +1,7 @@
 import tempfile
 from datetime import date, timedelta
 
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
@@ -634,6 +635,170 @@ class PatientSearchAndFilterTests(TestCase):
 
         resp_name = self.client.get(url, {"q": "Family"})
         self.assertEqual(list(resp_name.context["providers"]), [self.gp])
+
+
+class ProviderWorkflowAndAllergyTests(TestCase):
+    """Verify provider patient search, consent/referral requests, and audited allergy CRUD."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="pw-patient",
+            email="pw-patient@example.test",
+            password="test-password",
+            first_name="Jane",
+            last_name="Doe",
+            phoneNumber="403-555-7001",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="923456789",
+            dob=date(1994, 8, 20),
+            address="789 Provider Way",
+        )
+        self.provider_user = User.objects.create_user(
+            username="pw-provider",
+            email="pw-provider@example.test",
+            password="test-password",
+            first_name="Dr",
+            last_name="Smith",
+            phoneNumber="403-555-8001",
+        )
+        self.provider = Provider.objects.create(
+            user=self.provider_user,
+            type="Physician",
+            licenceNo="LIC-PW-1",
+        )
+        self.unconsented_provider_user = User.objects.create_user(
+            username="pw-other-provider",
+            email="pw-other-provider@example.test",
+            password="test-password",
+            first_name="Dr",
+            last_name="Other",
+            phoneNumber="403-555-8002",
+        )
+        self.unconsented_provider = Provider.objects.create(
+            user=self.unconsented_provider_user,
+            type="Specialist",
+            licenceNo="LIC-PW-2",
+        )
+
+    def test_search_patients_and_request_consent_rbac_and_email(self):
+        search_url = reverse("accounts:searchPatients")
+        consent_req_url = reverse("accounts:requestConsent", args=[self.patient.pk])
+
+        # Patient blocked -> 403
+        self.client.force_login(self.patient_user)
+        self.assertEqual(self.client.get(search_url).status_code, 403)
+        self.assertEqual(self.client.get(consent_req_url).status_code, 403)
+
+        # Provider allowed -> 200 and search by PHN works
+        self.client.force_login(self.provider_user)
+        resp_search = self.client.get(search_url, {"q": "923456789"})
+        self.assertEqual(resp_search.status_code, 200)
+        self.assertEqual(list(resp_search.context["patients"]), [self.patient])
+
+        self.assertEqual(self.client.get(consent_req_url).status_code, 200)
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            resp_post = self.client.post(
+                consent_req_url,
+                data={
+                    "reason": "Need chart access for consultation",
+                    "requested_end_date": (self.today + timedelta(days=14)).isoformat(),
+                },
+            )
+            self.assertEqual(resp_post.status_code, 302)
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(mail.outbox[0].to, [self.patient_user.email])
+
+    def test_referral_and_allergy_crud_require_active_consent_and_write_audit_logs(self):
+        referral_url = reverse("accounts:requestReferral", args=[self.patient.pk])
+        add_allergy_url = reverse("accounts:providerAddAllergy", args=[self.patient.pk])
+
+        # Unconsented provider blocked -> 403
+        self.client.force_login(self.unconsented_provider_user)
+        self.assertEqual(self.client.get(referral_url).status_code, 403)
+        self.assertEqual(self.client.get(add_allergy_url).status_code, 403)
+
+        # Patient blocked -> 403
+        self.client.force_login(self.patient_user)
+        self.assertEqual(self.client.get(referral_url).status_code, 403)
+        self.assertEqual(self.client.get(add_allergy_url).status_code, 403)
+
+        # Grant consent to self.provider
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=10),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+
+        self.client.force_login(self.provider_user)
+
+        # Referral request GET -> 200, POST -> creates clinical note + WritesTo
+        self.assertEqual(self.client.get(referral_url).status_code, 200)
+        resp_ref = self.client.post(
+            referral_url,
+            data={
+                "referred_provider": self.unconsented_provider.pk,
+                "specialty": "Cardiology",
+                "urgency": "urgent",
+                "reason": "Evaluate chest discomfort",
+            },
+        )
+        self.assertEqual(resp_ref.status_code, 302)
+        self.assertTrue(
+            WritesTo.objects.filter(
+                provider=self.provider,
+                changesMade__icontains="Cardiology",
+            ).exists()
+        )
+
+        # Provider add allergy GET -> 200, POST -> creates Allergy + WritesTo
+        self.assertEqual(self.client.get(add_allergy_url).status_code, 200)
+        resp_add = self.client.post(
+            add_allergy_url,
+            data={"allergen": "Sulfa", "severity": "High"},
+        )
+        self.assertEqual(resp_add.status_code, 302)
+        allergy = Allergy.objects.get(patient=self.patient, allergen="Sulfa")
+
+        edit_allergy_url = reverse("accounts:providerEditAllergy", args=[allergy.pk])
+        delete_allergy_url = reverse("accounts:providerDeleteAllergy", args=[allergy.pk])
+
+        # Unconsented provider & patient blocked on allergy edit/delete -> 403
+        self.client.force_login(self.unconsented_provider_user)
+        self.assertEqual(self.client.get(edit_allergy_url).status_code, 403)
+        self.assertEqual(self.client.get(delete_allergy_url).status_code, 403)
+
+        self.client.force_login(self.patient_user)
+        self.assertEqual(self.client.get(edit_allergy_url).status_code, 403)
+        self.assertEqual(self.client.get(delete_allergy_url).status_code, 403)
+
+        # Consented provider edit & delete -> 200 GET, 302 POST, WritesTo logged
+        self.client.force_login(self.provider_user)
+        self.assertEqual(self.client.get(edit_allergy_url).status_code, 200)
+        resp_edit = self.client.post(
+            edit_allergy_url,
+            data={"allergen": "Sulfonamides", "severity": "Severe"},
+        )
+        self.assertEqual(resp_edit.status_code, 302)
+        allergy.refresh_from_db()
+        self.assertEqual(allergy.allergen, "Sulfonamides")
+
+        self.assertEqual(self.client.get(delete_allergy_url).status_code, 200)
+        resp_del = self.client.post(delete_allergy_url)
+        self.assertEqual(resp_del.status_code, 302)
+        self.assertFalse(Allergy.objects.filter(pk=allergy.pk).exists())
+        self.assertTrue(
+            WritesTo.objects.filter(
+                provider=self.provider,
+                changesMade__icontains="Deleted allergy: Sulfonamides",
+            ).exists()
+        )
+
 
 
 

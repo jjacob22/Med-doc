@@ -1,0 +1,13 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<section>
+    <h2>{% if allergy %}Edit{% else %}Add{% endif %} Allergy for {{ patient.user }}</h2>
+    <form method="POST">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Save</button>
+        <a href="{% url 'accounts:viewPatient' patient.pk %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

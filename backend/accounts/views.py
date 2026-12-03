@@ -1,10 +1,11 @@
 import os
 from django.shortcuts import render, HttpResponse, redirect, get_object_or_404
 from django.http import Http404, HttpResponseForbidden
+from django.contrib import messages
 from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
 from django.utils import timezone
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.contrib.auth.decorators import login_required
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
@@ -12,18 +13,24 @@ from .permissions import (
     active_consent_required,
     patient_required,
     provider_required,
+    resolve_patient_from_allergy_pk,
     resolve_patient_from_entry_pk,
 )
 from entries.models import Consent, MedicalHistoryEntry, WritesTo, Diagnosis, ClinicalNote, MedicationHistory, AccessTo, LabResult, Imaging, TextResult
 from entries.services import (
+    add_patient_allergy,
+    create_consent_request,
     create_imaging_entry,
+    create_referral_request,
+    delete_patient_allergy,
     expire_stale_consents,
     get_active_consents,
     get_imaging_content_type,
     has_active_consent,
     update_imaging_entry,
+    update_patient_allergy,
 )
-from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm, MedicalHistoryEntryForm, MedicationHistoryForm, DiagnosisForm, ClinicalNoteForm, WritesToForm, LabResultForm, ImagingForm, TextResultForm
+from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, ConsentRequestForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm, ReferralRequestForm, MedicalHistoryEntryForm, MedicationHistoryForm, DiagnosisForm, ClinicalNoteForm, WritesToForm, LabResultForm, ImagingForm, TextResultForm
 
 
 # Create your views here.
@@ -212,8 +219,16 @@ def editPatientProfile(request):
 def viewPatients(request):
     """View entire list of patients"""
     provider = request.user.provider
+    q = request.GET.get("q", "").strip()
     patientList = get_active_consents(provider=provider).select_related("patient__user")
-    return render(request, "accounts/patientList.html", {"provider": provider, "patientList": patientList})
+    if q:
+        patientList = patientList.filter(
+            Q(patient__healthcareNumber__icontains=q)
+            | Q(patient__user__first_name__icontains=q)
+            | Q(patient__user__last_name__icontains=q)
+            | Q(patient__user__email__icontains=q)
+        )
+    return render(request, "accounts/patientList.html", {"provider": provider, "patientList": patientList, "query": q})
 
 @active_consent_required
 def viewPatient(request, pk):
@@ -834,5 +849,155 @@ def editLabText(request, pk):
         writesToForm = WritesToForm()
     
     return render(request, "accounts/providerLabTextForm.html", {"form": form, "textForm": textForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "text": text})
+
+
+@provider_required
+def searchPatients(request):
+    """Allow providers to search patients by PHN, name, or email and see consent status."""
+    q = request.GET.get("q", "").strip()
+    patients = Patient.objects.select_related("user").order_by("user__last_name", "user__first_name")
+    if q:
+        patients = patients.filter(
+            Q(healthcareNumber__icontains=q)
+            | Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(user__email__icontains=q)
+        )
+    consented_patient_ids = set(
+        get_active_consents(provider=request.user.provider).values_list("patient_id", flat=True)
+    )
+    return render(
+        request,
+        "accounts/providerPatientSearch.html",
+        {
+            "patients": patients,
+            "query": q,
+            "consented_patient_ids": consented_patient_ids,
+        },
+    )
+
+
+@provider_required
+def requestConsent(request, pk):
+    """Allow a provider to email a consent request to a patient."""
+    patient = get_object_or_404(Patient.objects.select_related("user"), pk=pk)
+    if request.method == "POST":
+        form = ConsentRequestForm(request.POST)
+        if form.is_valid():
+            sent, feedback = create_consent_request(
+                provider=request.user.provider,
+                patient=patient,
+                reason=form.cleaned_data["reason"],
+                requested_end_date=form.cleaned_data.get("requested_end_date"),
+            )
+            if sent:
+                messages.success(request, feedback)
+            else:
+                messages.info(request, feedback)
+            return redirect("accounts:searchPatients")
+    else:
+        form = ConsentRequestForm()
+
+    return render(
+        request,
+        "accounts/providerConsentRequestForm.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@active_consent_required
+def requestReferral(request, pk):
+    """Allow a consented provider to submit a referral request for a patient."""
+    patient = get_object_or_404(Patient.objects.select_related("user"), pk=pk)
+    if request.method == "POST":
+        form = ReferralRequestForm(request.POST)
+        if form.is_valid():
+            create_referral_request(
+                patient=patient,
+                provider=request.user.provider,
+                referred_provider=form.cleaned_data["referred_provider"],
+                specialty=form.cleaned_data["specialty"],
+                urgency=form.cleaned_data["urgency"],
+                reason=form.cleaned_data["reason"],
+            )
+            return redirect("accounts:viewPatient", pk=pk)
+    else:
+        form = ReferralRequestForm()
+
+    return render(
+        request,
+        "accounts/providerReferralForm.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@active_consent_required
+def providerAddAllergy(request, pk):
+    """Allow a consented provider to add a patient allergy with audit logging."""
+    patient = get_object_or_404(Patient, pk=pk)
+    if request.method == "POST":
+        form = AllergyForm(request.POST)
+        if form.is_valid():
+            try:
+                add_patient_allergy(
+                    patient=patient,
+                    provider=request.user.provider,
+                    allergen=form.cleaned_data["allergen"],
+                    severity=form.cleaned_data["severity"],
+                )
+                return redirect("accounts:viewPatient", pk=pk)
+            except IntegrityError:
+                form.add_error("allergen", "This allergy is already recorded for this patient.")
+    else:
+        form = AllergyForm()
+
+    return render(
+        request,
+        "accounts/providerAllergyForm.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@active_consent_required(patient_resolver=resolve_patient_from_allergy_pk)
+def providerEditAllergy(request, pk):
+    """Allow a consented provider to edit a patient allergy with audit logging."""
+    allergy = get_object_or_404(Allergy.objects.select_related("patient"), pk=pk)
+    if request.method == "POST":
+        form = AllergyForm(request.POST, instance=allergy)
+        if form.is_valid():
+            try:
+                update_patient_allergy(
+                    allergy=allergy,
+                    provider=request.user.provider,
+                    allergen=form.cleaned_data["allergen"],
+                    severity=form.cleaned_data["severity"],
+                )
+                return redirect("accounts:viewPatient", pk=allergy.patient_id)
+            except IntegrityError:
+                form.add_error("allergen", "This allergy is already recorded for this patient.")
+    else:
+        form = AllergyForm(instance=allergy)
+
+    return render(
+        request,
+        "accounts/providerAllergyForm.html",
+        {"form": form, "patient": allergy.patient, "allergy": allergy},
+    )
+
+
+@active_consent_required(patient_resolver=resolve_patient_from_allergy_pk)
+def providerDeleteAllergy(request, pk):
+    """Allow a consented provider to delete a patient allergy with audit logging."""
+    allergy = get_object_or_404(Allergy.objects.select_related("patient"), pk=pk)
+    patient_id = allergy.patient_id
+    if request.method == "POST":
+        delete_patient_allergy(allergy=allergy, provider=request.user.provider)
+        return redirect("accounts:viewPatient", pk=patient_id)
+
+    return render(
+        request,
+        "accounts/providerConfirmDeleteAllergy.html",
+        {"allergy": allergy, "patient": allergy.patient},
+    )
 
 

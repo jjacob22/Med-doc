@@ -71,4 +71,12 @@ urlpatterns = [
     path("imaging/<int:pk>/open/", views.openImagingFile, name="openImagingFile"),
     path("view-patient/<int:pk>/edit-lab-text", views.editLabText, name="editLabText"),
     path("view-patient/<int:pk>/add-lab-text", views.addLabText, name="addLabText"),
+
+    # provider search, requests, and patient allergies
+    path("provider/search-patients/", views.searchPatients, name="searchPatients"),
+    path("provider/patients/<int:pk>/request-consent/", views.requestConsent, name="requestConsent"),
+    path("view-patient/<int:pk>/request-referral/", views.requestReferral, name="requestReferral"),
+    path("view-patient/<int:pk>/add-allergy/", views.providerAddAllergy, name="providerAddAllergy"),
+    path("view-patient/allergy/<int:pk>/edit/", views.providerEditAllergy, name="providerEditAllergy"),
+    path("view-patient/allergy/<int:pk>/delete/", views.providerDeleteAllergy, name="providerDeleteAllergy"),
 ]

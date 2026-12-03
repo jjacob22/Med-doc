@@ -2,11 +2,14 @@
 
 import os
 
+from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import AccessTo, Consent, Imaging, LabResult, MedicalHistoryEntry, WritesTo
+from accounts.models import Allergy
+
+from .models import AccessTo, ClinicalNote, Consent, Imaging, LabResult, MedicalHistoryEntry, WritesTo
 
 
 def expire_stale_consents(*, patient=None, provider=None, today=None) -> int:
@@ -109,3 +112,134 @@ def update_imaging_entry(*, provider, medical_form, lab_form, imaging_form, writ
 
     AccessTo.objects.create(medicalHistory=medical_entry, provider=provider)
     return imaging
+
+
+def create_consent_request(*, provider, patient, reason: str, requested_end_date=None) -> tuple[bool, str]:
+    """Notify a patient of a provider's consent request unless active consent exists."""
+    if has_active_consent(provider, patient):
+        return False, "Active consent already exists for this patient."
+
+    end_date_text = (
+        f"Requested access until: {requested_end_date.isoformat()}\n"
+        if requested_end_date
+        else "Requested access duration: Open-ended\n"
+    )
+    send_mail(
+        subject="Med-doc Consent Request",
+        message=(
+            f"Provider {provider.user} ({provider.type}, Licence {provider.licenceNo}) "
+            f"is requesting consent to access your medical records.\n"
+            f"{end_date_text}"
+            f"Reason: {reason}\n"
+            "Please review and grant consent in your Med-doc settings."
+        ),
+        from_email=None,
+        recipient_list=[patient.user.email],
+        fail_silently=True,
+    )
+    return True, "Consent request sent to patient."
+
+
+@transaction.atomic
+def create_referral_request(
+    *,
+    patient,
+    provider,
+    referred_provider,
+    specialty: str,
+    urgency: str,
+    reason: str,
+) -> MedicalHistoryEntry:
+    """Create a referral request clinical note and its audit trail atomically."""
+    entry = MedicalHistoryEntry.objects.create(
+        patient=patient,
+        title=f"Referral Request: {specialty}"[:255],
+        entryType=MedicalHistoryEntry.EntryType.CLINICALNOTE,
+    )
+    ClinicalNote.objects.create(
+        medicalHistoryEntry=entry,
+        date=timezone.localdate(),
+        noteType="Referral Request",
+        description=(
+            f"Referred To: {referred_provider.user} ({referred_provider.type}, "
+            f"Licence {referred_provider.licenceNo})\n"
+            f"Specialty: {specialty}\n"
+            f"Urgency: {urgency.upper()}\n"
+            f"Reason: {reason}"
+        ),
+    )
+    WritesTo.objects.create(
+        medicalHistory=entry,
+        provider=provider,
+        changesMade=f"Requested {urgency} referral to {referred_provider} ({specialty})"[:255],
+    )
+    AccessTo.objects.create(medicalHistory=entry, provider=provider)
+    return entry
+
+
+def _log_allergy_write(*, patient, provider, changes_made: str) -> MedicalHistoryEntry:
+    """Record a clinical audit entry whenever a provider mutates a patient's allergies."""
+    entry = MedicalHistoryEntry.objects.create(
+        patient=patient,
+        title="Allergy Record Update",
+        entryType=MedicalHistoryEntry.EntryType.CLINICALNOTE,
+    )
+    ClinicalNote.objects.create(
+        medicalHistoryEntry=entry,
+        date=timezone.localdate(),
+        noteType="Allergy Update",
+        description=changes_made,
+    )
+    WritesTo.objects.create(
+        medicalHistory=entry,
+        provider=provider,
+        changesMade=changes_made[:255],
+    )
+    AccessTo.objects.create(medicalHistory=entry, provider=provider)
+    return entry
+
+
+@transaction.atomic
+def add_patient_allergy(*, patient, provider, allergen: str, severity: str) -> Allergy:
+    """Add an allergy for a consented patient and record the write in ``WritesTo``."""
+    allergy = Allergy.objects.create(
+        patient=patient,
+        allergen=allergen,
+        severity=severity,
+    )
+    _log_allergy_write(
+        patient=patient,
+        provider=provider,
+        changes_made=f"Added allergy: {allergen} ({severity})",
+    )
+    return allergy
+
+
+@transaction.atomic
+def update_patient_allergy(*, allergy: Allergy, provider, allergen: str, severity: str) -> Allergy:
+    """Update a patient's allergy and record the modification in ``WritesTo``."""
+    old_allergen = allergy.allergen
+    old_severity = allergy.severity
+    allergy.allergen = allergen
+    allergy.severity = severity
+    allergy.save()
+    _log_allergy_write(
+        patient=allergy.patient,
+        provider=provider,
+        changes_made=f"Updated allergy: {old_allergen} ({old_severity}) -> {allergen} ({severity})",
+    )
+    return allergy
+
+
+@transaction.atomic
+def delete_patient_allergy(*, allergy: Allergy, provider) -> None:
+    """Delete a patient's allergy and record the removal in ``WritesTo``."""
+    patient = allergy.patient
+    allergen = allergy.allergen
+    severity = allergy.severity
+    allergy.delete()
+    _log_allergy_write(
+        patient=patient,
+        provider=provider,
+        changes_made=f"Deleted allergy: {allergen} ({severity})",
+    )

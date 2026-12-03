@@ -1,0 +1,13 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<section>
+    <h2>Delete Allergy</h2>
+    <p>Are you sure you want to delete allergy "{{ allergy.allergen }}" ({{ allergy.severity }}) for {{ patient.user }}?</p>
+    <form method="POST">
+        {% csrf_token %}
+        <button type="submit">Confirm Delete</button>
+        <a href="{% url 'accounts:viewPatient' patient.pk %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}
