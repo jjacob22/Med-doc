@@ -4,6 +4,21 @@
     <div style="padding: 20px; width: 100%; ">
         <section>
             <h2>Medical History Entries</h2>
+            <form method="get" style="margin-bottom: 12px;">
+                <input type="text" name="q" value="{{ query }}" placeholder="Search records...">
+                <select name="type">
+                    <option value="">All types</option>
+                    <option value="diagnosis" {% if selected_type == 'diagnosis' %}selected{% endif %}>Diagnosis</option>
+                    <option value="medication" {% if selected_type == 'medication' %}selected{% endif %}>Medication</option>
+                    <option value="note" {% if selected_type == 'note' or selected_type == 'clinicalNote' %}selected{% endif %}>Clinical Note</option>
+                    <option value="lab" {% if selected_type == 'lab' or selected_type == 'labResult' %}selected{% endif %}>Lab Result</option>
+                </select>
+                <select name="sort">
+                    <option value="desc" {% if selected_sort != 'asc' %}selected{% endif %}>Newest first</option>
+                    <option value="asc" {% if selected_sort == 'asc' %}selected{% endif %}>Oldest first</option>
+                </select>
+                <button type="submit">Apply</button>
+            </form>
             <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
                 <tr>
                     <th>Entry ID</th>
@@ -11,12 +26,16 @@
                     <th>Type</th>
                     <th>Created at</th>
                 </tr>
-                {% for entry in patient.medical_history.all %}
+                {% for entry in entries %}
                     <tr>
                         <th> {{entry.pk}} </th>
                         <th> <a href="{% url 'accounts:medicalEntry' entry.pk %}"> {{entry.title}} </a></th>
                         <th> {{entry.entryType}} </th>
                         <th> {{entry.createdAt}} </th>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="4">No medical history entries found.</td>
                     </tr>
                 {% endfor %}
             </table>

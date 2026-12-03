@@ -1,0 +1,47 @@
+{% extends 'accounts/base.html' %}
+
+{% block content %}
+    <div style="padding: 20px; width: 100%;">
+        <section>
+            <h2>Provider Directory</h2>
+            <form method="get" style="margin-bottom: 12px;">
+                <input type="text" name="q" value="{{ query }}" placeholder="Search by name, type, licence, or specialty...">
+                <button type="submit">Search</button>
+            </form>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%;">
+                <tr>
+                    <th>Provider</th>
+                    <th>Type</th>
+                    <th>Licence No.</th>
+                    <th>Specialties</th>
+                    <th>Consent</th>
+                </tr>
+                {% for provider in providers %}
+                    <tr>
+                        <td><a href="{% url 'accounts:viewProvider' provider.pk %}">{{ provider.user }}</a></td>
+                        <td>{{ provider.type }}</td>
+                        <td>{{ provider.licenceNo }}</td>
+                        <td>
+                            {% for s in provider.specialties.all %}
+                                {{ s.specialty }}{% if not forloop.last %}, {% endif %}
+                            {% empty %}
+                                None listed
+                            {% endfor %}
+                        </td>
+                        <td>
+                            {% if provider.pk in active_provider_ids %}
+                                Active
+                            {% else %}
+                                <a href="{% url 'accounts:grantConsent' provider.pk %}">Grant Consent</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5">No providers found.</td>
+                    </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}

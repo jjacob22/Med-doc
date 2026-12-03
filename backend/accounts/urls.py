@@ -38,6 +38,7 @@ urlpatterns = [
     path("settings/<int:pk>/grant-consent", views.grantConsent, name="grantConsent"),
 
     # view provider information
+    path("providers/", views.providerDirectory, name="providerDirectory"),
     path("provider/<int:pk>/", views.viewProvider, name="viewProvider"),
 
     # provider urls

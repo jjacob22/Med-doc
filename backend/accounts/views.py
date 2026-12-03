@@ -5,6 +5,7 @@ from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
 from django.utils import timezone
 from django.db import transaction
+from django.db.models import Q
 from django.contrib.auth.decorators import login_required
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
 from .permissions import (
@@ -66,7 +67,53 @@ def viewProvider(request, pk):
 @patient_required
 def medicalHistory(request):
     patient = request.user.patient
-    return render(request, "accounts/medicalHistory.html", {"patient": patient})
+    q = request.GET.get("q", "").strip()
+    entry_type = request.GET.get("type", "").strip()
+    sort = request.GET.get("sort", "desc").strip().lower()
+
+    entries = MedicalHistoryEntry.objects.filter(patient=patient)
+    if q:
+        entries = entries.filter(
+            Q(title__icontains=q)
+            | Q(diagnosis__diagnosisCode__icontains=q)
+            | Q(diagnosis__description__icontains=q)
+            | Q(medication__medicationName__icontains=q)
+            | Q(clinical_note__noteType__icontains=q)
+            | Q(clinical_note__description__icontains=q)
+            | Q(lab_result__testName__icontains=q)
+            | Q(lab_result__text_result__rawText__icontains=q)
+        ).distinct()
+
+    type_map = {
+        "diagnosis": MedicalHistoryEntry.EntryType.DIAGNOSIS,
+        "medication": MedicalHistoryEntry.EntryType.MEDICATION,
+        "note": MedicalHistoryEntry.EntryType.CLINICALNOTE,
+        "clinicalNote": MedicalHistoryEntry.EntryType.CLINICALNOTE,
+        "lab": MedicalHistoryEntry.EntryType.LABRESULT,
+        "labResult": MedicalHistoryEntry.EntryType.LABRESULT,
+    }
+    mapped_type = type_map.get(entry_type)
+    if mapped_type:
+        entries = entries.filter(entryType=mapped_type)
+
+    if sort == "asc":
+        entries = entries.order_by("createdAt", "pk")
+        selected_sort = "asc"
+    else:
+        entries = entries.order_by("-createdAt", "-pk")
+        selected_sort = "desc"
+
+    return render(
+        request,
+        "accounts/medicalHistory.html",
+        {
+            "patient": patient,
+            "entries": entries,
+            "query": q,
+            "selected_type": entry_type,
+            "selected_sort": selected_sort,
+        },
+    )
 
 @patient_required
 def medicalEntry(request, pk):
@@ -100,8 +147,45 @@ def settingsPatient(request):
     consentList = Consent.objects.filter(patient=user.patient).select_related("provider__user")
 
     # all providers 
-    providersList = Provider.objects.exclude(pk__in=consentList.values("provider"))         
-    return render(request, "accounts/settings.html", {"user": user, "consent": consentList, "providers": providersList})
+    q = request.GET.get("q", "").strip()
+    providersList = Provider.objects.exclude(pk__in=consentList.values("provider")).select_related("user").prefetch_related("specialties")
+    if q:
+        providersList = providersList.filter(
+            Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(type__icontains=q)
+            | Q(licenceNo__icontains=q)
+            | Q(specialties__specialty__icontains=q)
+        ).distinct()
+    return render(request, "accounts/settings.html", {"user": user, "consent": consentList, "providers": providersList, "query": q})
+
+
+@patient_required
+def providerDirectory(request):
+    """Allow patients to search all registered providers by name, type, licence, or specialty."""
+    q = request.GET.get("q", "").strip()
+    providers = Provider.objects.select_related("user").prefetch_related("specialties")
+    if q:
+        providers = providers.filter(
+            Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(type__icontains=q)
+            | Q(licenceNo__icontains=q)
+            | Q(specialties__specialty__icontains=q)
+        ).distinct()
+
+    active_provider_ids = set(
+        get_active_consents(patient=request.user.patient).values_list("provider_id", flat=True)
+    )
+    return render(
+        request,
+        "accounts/providerDirectory.html",
+        {
+            "providers": providers,
+            "query": q,
+            "active_provider_ids": active_provider_ids,
+        },
+    )
 
 
 @patient_required

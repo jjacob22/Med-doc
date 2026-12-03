@@ -7,7 +7,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from entries.models import AccessTo, Consent, Diagnosis, Imaging, LabResult, MedicalHistoryEntry, WritesTo
+from entries.models import AccessTo, ClinicalNote, Consent, Diagnosis, Imaging, LabResult, MedicalHistoryEntry, MedicationHistory, TextResult, WritesTo
 
 from .forms import ImagingForm
 from .models import (
@@ -471,5 +471,169 @@ class ImagingUploadAndAccessTests(TestCase):
                 # Unconsented provider -> 403
                 self.client.force_login(self.unconsented_provider_user)
                 self.assertEqual(self.client.get(open_url).status_code, 403)
+
+
+class PatientSearchAndFilterTests(TestCase):
+    """Verify medical history search/type-filter/date-sort and provider directory search."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="search-patient",
+            email="search-patient@example.test",
+            password="test-password",
+            phoneNumber="403-555-5001",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="723456789",
+            dob=date(1990, 6, 15),
+            address="123 Search Rd",
+        )
+        self.cardio_user = User.objects.create_user(
+            username="cardio-doc",
+            email="cardio@example.test",
+            password="test-password",
+            first_name="Alice",
+            last_name="Heart",
+            phoneNumber="403-555-6001",
+        )
+        self.cardio = Provider.objects.create(
+            user=self.cardio_user,
+            type="Specialist",
+            licenceNo="LIC-CARDIO-1",
+        )
+        ProviderSpecialty.objects.create(provider=self.cardio, specialty="Cardiology")
+
+        self.gp_user = User.objects.create_user(
+            username="gp-doc",
+            email="gp@example.test",
+            password="test-password",
+            first_name="Bob",
+            last_name="Family",
+            phoneNumber="403-555-6002",
+        )
+        self.gp = Provider.objects.create(
+            user=self.gp_user,
+            type="Physician",
+            licenceNo="LIC-GP-2",
+        )
+        ProviderSpecialty.objects.create(provider=self.gp, specialty="Family Medicine")
+
+        # Create one entry of each type with distinct createdAt dates
+        self.diag_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Hypertension Check",
+            entryType=MedicalHistoryEntry.EntryType.DIAGNOSIS,
+        )
+        Diagnosis.objects.create(
+            medicalHistoryEntry=self.diag_entry,
+            diagnosisCode="I10",
+            description="Essential hypertension",
+            diagnosisDate=self.today - timedelta(days=30),
+        )
+        MedicalHistoryEntry.objects.filter(pk=self.diag_entry.pk).update(
+            createdAt=self.today - timedelta(days=30)
+        )
+
+        self.med_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="BP Prescription",
+            entryType=MedicalHistoryEntry.EntryType.MEDICATION,
+        )
+        MedicationHistory.objects.create(
+            medicalHistoryEntry=self.med_entry,
+            medicationName="Lisinopril",
+            prescriptionDosage="10 mg",
+            startDate=self.today - timedelta(days=20),
+            frequency="Daily",
+        )
+        MedicalHistoryEntry.objects.filter(pk=self.med_entry.pk).update(
+            createdAt=self.today - timedelta(days=20)
+        )
+
+        self.note_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Follow-up Visit",
+            entryType=MedicalHistoryEntry.EntryType.CLINICALNOTE,
+        )
+        ClinicalNote.objects.create(
+            medicalHistoryEntry=self.note_entry,
+            date=self.today - timedelta(days=10),
+            noteType="Progress",
+            description="Blood pressure improving",
+        )
+        MedicalHistoryEntry.objects.filter(pk=self.note_entry.pk).update(
+            createdAt=self.today - timedelta(days=10)
+        )
+
+        self.lab_entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Lipid Panel",
+            entryType=MedicalHistoryEntry.EntryType.LABRESULT,
+        )
+        lab = LabResult.objects.create(
+            medicalHistoryEntry=self.lab_entry,
+            testDate=self.today - timedelta(days=5),
+            testName="Cholesterol Screen",
+            labType=LabResult.LabType.TEXT,
+        )
+        TextResult.objects.create(labResult=lab, rawText="LDL normal")
+        MedicalHistoryEntry.objects.filter(pk=self.lab_entry.pk).update(
+            createdAt=self.today - timedelta(days=5)
+        )
+
+    def test_medical_history_search_filter_and_sort(self):
+        self.client.force_login(self.patient_user)
+        url = reverse("accounts:medicalHistory")
+
+        # Default desc order (newest first)
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(
+            [e.pk for e in resp.context["entries"]],
+            [self.lab_entry.pk, self.note_entry.pk, self.med_entry.pk, self.diag_entry.pk],
+        )
+
+        # Asc order (oldest first)
+        resp_asc = self.client.get(url, {"sort": "asc"})
+        self.assertEqual(
+            [e.pk for e in resp_asc.context["entries"]],
+            [self.diag_entry.pk, self.med_entry.pk, self.note_entry.pk, self.lab_entry.pk],
+        )
+
+        # Type filtering for all four categories
+        for param, expected_pk in [
+            ("diagnosis", self.diag_entry.pk),
+            ("medication", self.med_entry.pk),
+            ("note", self.note_entry.pk),
+            ("lab", self.lab_entry.pk),
+        ]:
+            resp_type = self.client.get(url, {"type": param})
+            self.assertEqual([e.pk for e in resp_type.context["entries"]], [expected_pk])
+
+        # Search across subtype fields (medicationName)
+        resp_q = self.client.get(url, {"q": "Lisinopril"})
+        self.assertEqual([e.pk for e in resp_q.context["entries"]], [self.med_entry.pk])
+
+    def test_provider_directory_search_and_rbac(self):
+        url = reverse("accounts:providerDirectory")
+
+        # Provider is blocked (403)
+        self.client.force_login(self.gp_user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        # Patient can search by name, type, and specialty
+        self.client.force_login(self.patient_user)
+        resp_all = self.client.get(url)
+        self.assertEqual(resp_all.status_code, 200)
+        self.assertEqual(resp_all.context["providers"].count(), 2)
+
+        resp_spec = self.client.get(url, {"q": "Cardiology"})
+        self.assertEqual(list(resp_spec.context["providers"]), [self.cardio])
+
+        resp_name = self.client.get(url, {"q": "Family"})
+        self.assertEqual(list(resp_name.context["providers"]), [self.gp])
+
 
 
