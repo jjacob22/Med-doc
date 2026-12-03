@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, timedelta
 
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.models import Patient, Provider, User
 from .models import (
@@ -16,6 +17,7 @@ from .models import (
     TextResult,
     WritesTo,
 )
+from .services import expire_stale_consents, has_active_consent
 
 
 class EntryConstraintTests(TestCase):
@@ -270,3 +272,120 @@ class EntryConstraintTests(TestCase):
         self.assertFalse(AccessTo.objects.filter(pk=access.pk).exists())
         self.assertFalse(WritesTo.objects.filter(pk=write.pk).exists())
         self.assertFalse(Provider.objects.filter(pk=provider_id).exists())
+
+
+class ConsentServiceTests(TestCase):
+    """Verify automatic DB-level consent expiration and active-consent evaluation."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="consent-patient",
+            email="consent-patient@example.test",
+            password="test-password",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="223456789",
+            dob=date(1990, 1, 1),
+        )
+        self.provider_user = User.objects.create_user(
+            username="consent-provider",
+            email="consent-provider@example.test",
+            password="test-password",
+        )
+        self.provider = Provider.objects.create(
+            user=self.provider_user,
+            type="Physician",
+            licenceNo="LIC-CONSENT-1",
+        )
+
+    def test_expire_stale_consents_updates_only_overdue_active_rows(self):
+        overdue = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        open_ended = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=5),
+            endDate=None,
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        current = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=5),
+            endDate=self.today,
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        revoked = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=2),
+            status=Consent.Status.REVOKED,
+            confirmationMethod="Online",
+        )
+
+        updated = expire_stale_consents(patient=self.patient, today=self.today)
+
+        self.assertEqual(updated, 1)
+        overdue.refresh_from_db()
+        open_ended.refresh_from_db()
+        current.refresh_from_db()
+        revoked.refresh_from_db()
+        self.assertEqual(overdue.status, Consent.Status.EXPIRED)
+        self.assertEqual(open_ended.status, Consent.Status.ACTIVE)
+        self.assertEqual(current.status, Consent.Status.ACTIVE)
+        self.assertEqual(revoked.status, Consent.Status.REVOKED)
+
+    def test_has_active_consent_respects_dates_revocation_and_auto_expiry(self):
+        overdue = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.assertFalse(has_active_consent(self.provider, self.patient, today=self.today))
+        overdue.refresh_from_db()
+        self.assertEqual(overdue.status, Consent.Status.EXPIRED)
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today + timedelta(days=1),
+            endDate=self.today + timedelta(days=10),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.assertFalse(has_active_consent(self.provider, self.patient, today=self.today))
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=1),
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.REVOKED,
+            confirmationMethod="Online",
+        )
+        self.assertFalse(has_active_consent(self.provider, self.patient, today=self.today))
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.assertTrue(has_active_consent(self.provider, self.patient, today=self.today))
+
