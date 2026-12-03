@@ -24,6 +24,8 @@ from .services import (
     create_referral_request,
     delete_patient_allergy,
     expire_stale_consents,
+    get_active_consents,
+    get_imaging_content_type,
     has_active_consent,
     update_patient_allergy,
 )
@@ -398,6 +400,48 @@ class ConsentServiceTests(TestCase):
         )
         self.assertTrue(has_active_consent(self.provider, self.patient, today=self.today))
 
+    def test_get_active_consents_auto_expires_and_filters_by_scope(self):
+        overdue = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today + timedelta(days=1),
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=2),
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.REVOKED,
+            confirmationMethod="Online",
+        )
+        valid = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+
+        provider_consents = list(get_active_consents(provider=self.provider, today=self.today))
+        patient_consents = list(get_active_consents(patient=self.patient, today=self.today))
+
+        self.assertEqual(provider_consents, [valid])
+        self.assertEqual(patient_consents, [valid])
+        overdue.refresh_from_db()
+        self.assertEqual(overdue.status, Consent.Status.EXPIRED)
+
 
 class ProviderWorkflowServiceTests(TestCase):
     """Verify consent requests, referral requests, and audited allergy services."""
@@ -498,5 +542,61 @@ class ProviderWorkflowServiceTests(TestCase):
         delete_patient_allergy(allergy=allergy, provider=self.provider)
         self.assertEqual(Allergy.objects.count(), 0)
         self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Deleted allergy").exists())
+
+    def test_get_imaging_content_type_maps_supported_extensions(self):
+        entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Imaging CT",
+            entryType=MedicalHistoryEntry.EntryType.LABRESULT,
+        )
+        lab = LabResult.objects.create(
+            medicalHistoryEntry=entry,
+            testDate=self.today,
+            testName="CT",
+            labType=LabResult.LabType.IMAGING,
+        )
+        cases = [
+            ("scan.pdf", "application/pdf"),
+            ("scan.png", "image/png"),
+            ("scan.jpg", "image/jpeg"),
+            ("scan.JPEG", "image/jpeg"),
+            ("scan.bin", "application/octet-stream"),
+        ]
+        for filename, expected_mime in cases:
+            imaging = Imaging(labResult=lab, imageData=filename)
+            self.assertEqual(get_imaging_content_type(imaging), expected_mime)
+
+    def test_allergy_crud_services_each_create_writes_to_and_access_to_audits(self):
+        initial_writes = WritesTo.objects.count()
+        initial_access = AccessTo.objects.count()
+
+        allergy = add_patient_allergy(
+            patient=self.patient,
+            provider=self.provider,
+            allergen="Latex",
+            severity="High",
+        )
+        self.assertEqual(WritesTo.objects.count(), initial_writes + 1)
+        self.assertEqual(AccessTo.objects.count(), initial_access + 1)
+
+        update_patient_allergy(
+            allergy=allergy,
+            provider=self.provider,
+            allergen="Natural Rubber Latex",
+            severity="Severe",
+        )
+        self.assertEqual(WritesTo.objects.count(), initial_writes + 2)
+        self.assertEqual(AccessTo.objects.count(), initial_access + 2)
+
+        delete_patient_allergy(allergy=allergy, provider=self.provider)
+        self.assertEqual(WritesTo.objects.count(), initial_writes + 3)
+        self.assertEqual(AccessTo.objects.count(), initial_access + 3)
+        self.assertEqual(
+            ClinicalNote.objects.filter(
+                medicalHistoryEntry__patient=self.patient,
+                noteType="Allergy Update",
+            ).count(),
+            3,
+        )
 
 

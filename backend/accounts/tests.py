@@ -334,6 +334,73 @@ class RBACAndConsentPermissionTests(TestCase):
         for url in consent_urls:
             self.assertEqual(self.client.get(url).status_code, 200)
 
+    def test_cross_role_and_admin_crud_routes_return_403(self):
+        admin_user = User.objects.create_user(
+            username="rbac-admin",
+            email="rbac-admin@example.test",
+            password=self.password,
+            phoneNumber="403-555-9001",
+        )
+        SystemAdmin.objects.create(user=admin_user, accessLevel="full")
+
+        patient_crud_urls = [
+            reverse("accounts:editPatientProfile"),
+            reverse("accounts:addContact"),
+            reverse("accounts:addInsurance"),
+            reverse("accounts:addAllergy"),
+            reverse("accounts:grantConsent", args=[self.provider.pk]),
+        ]
+        for actor in (self.provider_user, admin_user):
+            self.client.force_login(actor)
+            for url in patient_crud_urls:
+                self.assertEqual(self.client.get(url).status_code, 403, f"GET {url} should 403")
+                self.assertEqual(self.client.post(url, data={}).status_code, 403, f"POST {url} should 403")
+
+        provider_crud_urls = [
+            reverse("accounts:viewPatients"),
+            reverse("accounts:editProviderProfile"),
+            reverse("accounts:addSpecialty"),
+            reverse("accounts:addClinicalNote", args=[self.patient.pk]),
+            reverse("accounts:addMedication", args=[self.patient.pk]),
+            reverse("accounts:addImaging", args=[self.patient.pk]),
+            reverse("accounts:addLabText", args=[self.patient.pk]),
+        ]
+        for actor in (self.patient_user, admin_user):
+            self.client.force_login(actor)
+            for url in provider_crud_urls:
+                self.assertEqual(self.client.get(url).status_code, 403, f"GET {url} should 403")
+                self.assertEqual(self.client.post(url, data={}).status_code, 403, f"POST {url} should 403")
+
+    def test_settings_patient_and_view_patients_auto_expire_overdue_consent_e2e(self):
+        overdue_for_patient = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.client.force_login(self.patient_user)
+        resp_settings = self.client.get(reverse("accounts:settingsPatient"))
+        self.assertEqual(resp_settings.status_code, 200)
+        overdue_for_patient.refresh_from_db()
+        self.assertEqual(overdue_for_patient.status, Consent.Status.EXPIRED)
+
+        overdue_for_provider = Consent.objects.create(
+            patient=self.other_patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=8),
+            endDate=self.today - timedelta(days=2),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.client.force_login(self.provider_user)
+        resp_list = self.client.get(reverse("accounts:viewPatients"))
+        self.assertEqual(resp_list.status_code, 200)
+        self.assertEqual(resp_list.context["patientList"].count(), 0)
+        overdue_for_provider.refresh_from_db()
+        self.assertEqual(overdue_for_provider.status, Consent.Status.EXPIRED)
+
 
 class ImagingUploadAndAccessTests(TestCase):
     """Verify PDF/PNG/JPEG upload validation, atomic persistence, and viewer RBAC."""
@@ -472,6 +539,62 @@ class ImagingUploadAndAccessTests(TestCase):
                 # Unconsented provider -> 403
                 self.client.force_login(self.unconsented_provider_user)
                 self.assertEqual(self.client.get(open_url).status_code, 403)
+
+    def test_e2e_png_jpeg_uploads_succeed_and_invalid_upload_rejected_without_writes(self):
+        add_url = reverse("accounts:addImaging", args=[self.patient.pk])
+        with tempfile.TemporaryDirectory() as media_dir:
+            with override_settings(MEDIA_ROOT=media_dir):
+                self.client.force_login(self.provider_user)
+
+                valid_uploads = [
+                    (
+                        SimpleUploadedFile("xray.png", b"\x89PNG\r\n\x1a\npngdata", content_type="image/png"),
+                        "image/png",
+                    ),
+                    (
+                        SimpleUploadedFile("mri.jpg", b"\xff\xd8\xff\xe0jpegdata", content_type="image/jpeg"),
+                        "image/jpeg",
+                    ),
+                ]
+                for uploaded, expected_mime in valid_uploads:
+                    resp = self.client.post(
+                        add_url,
+                        data={
+                            "title": f"Scan {uploaded.name}",
+                            "testName": uploaded.name,
+                            "testDate": self.today.isoformat(),
+                            "changesMade": f"Uploaded {uploaded.name}",
+                            "imageData": uploaded,
+                        },
+                    )
+                    self.assertEqual(resp.status_code, 302)
+                    latest = Imaging.objects.order_by("-pk").first()
+                    open_resp = self.client.get(reverse("accounts:openImagingFile", args=[latest.pk]))
+                    self.assertEqual(open_resp.status_code, 200)
+                    self.assertEqual(open_resp["Content-Type"], expected_mime)
+
+                imaging_count_before = Imaging.objects.count()
+                entry_count_before = MedicalHistoryEntry.objects.count()
+
+                invalid_uploads = [
+                    SimpleUploadedFile("report.txt", b"not an image", content_type="text/plain"),
+                    SimpleUploadedFile("spoof.pdf", b"not actually a pdf", content_type="application/pdf"),
+                ]
+                for bad_file in invalid_uploads:
+                    resp_bad = self.client.post(
+                        add_url,
+                        data={
+                            "title": "Invalid Upload",
+                            "testName": "Invalid",
+                            "testDate": self.today.isoformat(),
+                            "changesMade": "Should fail",
+                            "imageData": bad_file,
+                        },
+                    )
+                    self.assertEqual(resp_bad.status_code, 200)
+                    self.assertTrue(resp_bad.context["imageForm"].errors.get("imageData"))
+                    self.assertEqual(Imaging.objects.count(), imaging_count_before)
+                    self.assertEqual(MedicalHistoryEntry.objects.count(), entry_count_before)
 
 
 class PatientSearchAndFilterTests(TestCase):
@@ -636,6 +759,50 @@ class PatientSearchAndFilterTests(TestCase):
         resp_name = self.client.get(url, {"q": "Family"})
         self.assertEqual(list(resp_name.context["providers"]), [self.gp])
 
+    def test_medical_history_combined_query_type_and_sort_edge_cases(self):
+        newer_diag = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Hypertension Follow-up",
+            entryType=MedicalHistoryEntry.EntryType.DIAGNOSIS,
+        )
+        Diagnosis.objects.create(
+            medicalHistoryEntry=newer_diag,
+            diagnosisCode="I10",
+            description="Controlled hypertension",
+            diagnosisDate=self.today - timedelta(days=2),
+        )
+        MedicalHistoryEntry.objects.filter(pk=newer_diag.pk).update(
+            createdAt=self.today - timedelta(days=2)
+        )
+
+        self.client.force_login(self.patient_user)
+        url = reverse("accounts:medicalHistory")
+
+        resp_desc = self.client.get(url, {"type": "diagnosis", "q": "Hypertension", "sort": "desc"})
+        self.assertEqual(resp_desc.status_code, 200)
+        self.assertEqual([e.pk for e in resp_desc.context["entries"]], [newer_diag.pk, self.diag_entry.pk])
+
+        resp_asc = self.client.get(url, {"type": "diagnosis", "q": "Hypertension", "sort": "asc"})
+        self.assertEqual(resp_asc.status_code, 200)
+        self.assertEqual([e.pk for e in resp_asc.context["entries"]], [self.diag_entry.pk, newer_diag.pk])
+
+        self.assertEqual(
+            [e.pk for e in self.client.get(url, {"q": "I10", "sort": "asc"}).context["entries"]],
+            [self.diag_entry.pk, newer_diag.pk],
+        )
+        self.assertEqual(
+            [e.pk for e in self.client.get(url, {"q": "improving"}).context["entries"]],
+            [self.note_entry.pk],
+        )
+        self.assertEqual(
+            [e.pk for e in self.client.get(url, {"q": "LDL"}).context["entries"]],
+            [self.lab_entry.pk],
+        )
+
+        resp_empty = self.client.get(url, {"q": "no-such-record-xyz"})
+        self.assertEqual(resp_empty.status_code, 200)
+        self.assertEqual(list(resp_empty.context["entries"]), [])
+
 
 class ProviderWorkflowAndAllergyTests(TestCase):
     """Verify provider patient search, consent/referral requests, and audited allergy CRUD."""
@@ -798,6 +965,52 @@ class ProviderWorkflowAndAllergyTests(TestCase):
                 changesMade__icontains="Deleted allergy: Sulfonamides",
             ).exists()
         )
+
+    def test_provider_allergy_duplicate_and_unauthorized_post_mutations_blocked(self):
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        add_url = reverse("accounts:providerAddAllergy", args=[self.patient.pk])
+
+        self.client.force_login(self.provider_user)
+        writes_before = WritesTo.objects.count()
+        resp_create = self.client.post(add_url, data={"allergen": "Peanuts", "severity": "Severe"})
+        self.assertEqual(resp_create.status_code, 302)
+        self.assertEqual(WritesTo.objects.count(), writes_before + 1)
+
+        allergy = Allergy.objects.get(patient=self.patient, allergen="Peanuts")
+        edit_url = reverse("accounts:providerEditAllergy", args=[allergy.pk])
+        delete_url = reverse("accounts:providerDeleteAllergy", args=[allergy.pk])
+
+        # Duplicate allergen rejected cleanly without creating extra rows or audit logs
+        resp_dup = self.client.post(add_url, data={"allergen": "Peanuts", "severity": "Mild"})
+        self.assertEqual(resp_dup.status_code, 200)
+        self.assertIn("allergen", resp_dup.context["form"].errors)
+        self.assertEqual(Allergy.objects.filter(patient=self.patient).count(), 1)
+        self.assertEqual(WritesTo.objects.count(), writes_before + 1)
+
+        # Unauthorized POST attempts blocked with 403 and zero DB mutations
+        for actor in (self.patient_user, self.unconsented_provider_user):
+            self.client.force_login(actor)
+            self.assertEqual(
+                self.client.post(add_url, data={"allergen": "Dust", "severity": "Low"}).status_code,
+                403,
+            )
+            self.assertEqual(
+                self.client.post(edit_url, data={"allergen": "Changed", "severity": "Low"}).status_code,
+                403,
+            )
+            self.assertEqual(self.client.post(delete_url).status_code, 403)
+
+        allergy.refresh_from_db()
+        self.assertEqual(allergy.allergen, "Peanuts")
+        self.assertEqual(Allergy.objects.filter(patient=self.patient).count(), 1)
+        self.assertEqual(WritesTo.objects.count(), writes_before + 1)
 
 
 
