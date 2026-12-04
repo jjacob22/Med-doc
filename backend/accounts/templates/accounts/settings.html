@@ -46,24 +46,8 @@
                 {% endfor %}
             </table>
         </section>
-        <section>
-            <h2>All Providers</h2>
-                <table border="1px solid black" border-collapse="collapse" style="width:100%">
-                    <tr>
-                    <th>Provider</th>
-                    <th>Type</th>
-                    <th>Action</th>
-                    </tr>
-                    {% for p in providers %}
-                    <tr>
-                        <td><a href="{% url 'accounts:viewProvider' p.pk %}">{{ p }}</a></td>
-                        <td>{{ p.type }}</td>
-                        <td>
-                            <a href="{% url 'accounts:grantConsent' p.pk %}">Grant Consent</a>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </table>
+        <section style="padding: 25px; width: 600px;">
+            <a href="{% url 'accounts:providerDirectory' %}">View all Providers here</a>
         </section>
     </div>
 {% endblock %}
