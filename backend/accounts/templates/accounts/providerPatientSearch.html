@@ -1,0 +1,39 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<div style="padding: 20px; width: 100%;">
+    <section>
+        <h2>Search Patients</h2>
+        <form method="get" style="margin-bottom: 12px;">
+            <input type="text" name="q" value="{{ query }}" placeholder="Search by PHN, name, or email...">
+            <button type="submit">Search</button>
+        </form>
+        <table border="1px solid black" border-collapse="collapse" style="width:100%;">
+            <tr>
+                <th>Healthcare Number</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Action</th>
+            </tr>
+            {% for p in patients %}
+            <tr>
+                <td>{{ p.healthcareNumber }}</td>
+                <td>{{ p.user.first_name }} {{ p.user.last_name }}</td>
+                <td>{{ p.user.email }}</td>
+                <td>
+                    {% if p.pk in consented_patient_ids %}
+                        <a href="{% url 'accounts:viewPatient' p.pk %}">View Chart</a>
+                    {% else %}
+                        <a href="{% url 'accounts:requestConsent' p.pk %}">Request Consent</a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="4">No patients found.</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </section>
+</div>
+{% endblock %}

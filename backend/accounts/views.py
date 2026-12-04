@@ -1,13 +1,36 @@
+import os
 from django.shortcuts import render, HttpResponse, redirect, get_object_or_404
+from django.http import Http404, HttpResponseForbidden
+from django.contrib import messages
 from django.contrib.auth import login, authenticate
 from django.contrib.auth.forms import UserCreationForm
 from django.utils import timezone
+from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.db import transaction
 from django.contrib.auth.decorators import login_required
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
+from .permissions import (
+    active_consent_required,
+    patient_required,
+    provider_required,
+    resolve_patient_from_allergy_pk,
+    resolve_patient_from_entry_pk,
+)
 from entries.models import Consent, MedicalHistoryEntry, WritesTo, Diagnosis, ClinicalNote, MedicationHistory, AccessTo, LabResult, Imaging, TextResult
-from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm, MedicalHistoryEntryForm, MedicationHistoryForm, DiagnosisForm, ClinicalNoteForm, WritesToForm, LabResultForm, ImagingForm, TextResultForm
+from entries.services import (
+    add_patient_allergy,
+    create_consent_request,
+    create_imaging_entry,
+    create_referral_request,
+    delete_patient_allergy,
+    expire_stale_consents,
+    get_active_consents,
+    get_imaging_content_type,
+    has_active_consent,
+    update_imaging_entry,
+    update_patient_allergy,
+)
+from .forms import SignupForm, EmergencyContactForm, AllergyForm, InsuranceForm, ConsentForm, ConsentRequestForm, PatientForm, UserForm, ProviderSpecialtyForm, ProviderForm, ReferralRequestForm, MedicalHistoryEntryForm, MedicationHistoryForm, DiagnosisForm, ClinicalNoteForm, WritesToForm, LabResultForm, ImagingForm, TextResultForm
 
 
 # Create your views here.
@@ -33,8 +56,7 @@ def home(request):
         user = request.user
 
         if Patient.objects.filter(user=user):
-            today = timezone.localdate()
-            consentList = Consent.objects.filter(patient=user.patient, status="active", startDate__lte=today).filter(Q(endDate__isnull=True) | Q(endDate__gte=today)).select_related("provider__user")
+            consentList = get_active_consents(patient=user.patient).select_related("provider__user")
             
             return render(request, "accounts/patient-home.html", {"user": user, "consent": consentList})
         elif Provider.objects.filter(user=user):
@@ -49,14 +71,62 @@ def viewProvider(request, pk):
     provider = get_object_or_404(Provider, pk=pk)
     return render(request, "accounts/providerView.html", {"provider": provider})
 
-@login_required
+@patient_required
 def medicalHistory(request):
     patient = request.user.patient
-    return render(request, "accounts/medicalHistory.html", {"patient": patient})
+    q = request.GET.get("q", "").strip()
+    entry_type = request.GET.get("type", "").strip()
+    sort = request.GET.get("sort", "desc").strip().lower()
 
-@login_required
+    entries = MedicalHistoryEntry.objects.filter(patient=patient)
+    if q:
+        entries = entries.filter(
+            Q(title__icontains=q)
+            | Q(diagnosis__diagnosisCode__icontains=q)
+            | Q(diagnosis__description__icontains=q)
+            | Q(medication__medicationName__icontains=q)
+            | Q(clinical_note__noteType__icontains=q)
+            | Q(clinical_note__description__icontains=q)
+            | Q(lab_result__testName__icontains=q)
+            | Q(lab_result__text_result__rawText__icontains=q)
+        ).distinct()
+
+    type_map = {
+        "diagnosis": MedicalHistoryEntry.EntryType.DIAGNOSIS,
+        "medication": MedicalHistoryEntry.EntryType.MEDICATION,
+        "note": MedicalHistoryEntry.EntryType.CLINICALNOTE,
+        "clinicalNote": MedicalHistoryEntry.EntryType.CLINICALNOTE,
+        "lab": MedicalHistoryEntry.EntryType.LABRESULT,
+        "labResult": MedicalHistoryEntry.EntryType.LABRESULT,
+    }
+    mapped_type = type_map.get(entry_type)
+    if mapped_type:
+        entries = entries.filter(entryType=mapped_type)
+
+    if sort == "asc":
+        entries = entries.order_by("createdAt", "pk")
+        selected_sort = "asc"
+    else:
+        entries = entries.order_by("-createdAt", "-pk")
+        selected_sort = "desc"
+
+    return render(
+        request,
+        "accounts/medicalHistory.html",
+        {
+            "patient": patient,
+            "entries": entries,
+            "query": q,
+            "selected_type": entry_type,
+            "selected_sort": selected_sort,
+        },
+    )
+
+@patient_required
 def medicalEntry(request, pk):
     entry = get_object_or_404(MedicalHistoryEntry, pk=pk)
+    if entry.patient_id != request.user.patient.pk:
+        return HttpResponseForbidden("You do not have permission to view this medical record.")
     entryType = entry.entryType
 
     audit_log = WritesTo.objects.filter(medicalHistory=pk)
@@ -69,26 +139,63 @@ def medicalEntry(request, pk):
         return render(request, "accounts/medicationView.html", {"entry": entry, "audit_log": audit_log})
     elif entryType == "labResult":
         if entry.lab_result.labType == "imaging":
-            return render(request, "accounts/labImageView.html", {"entry": entry, "audit_log": audit_log})
+            is_pdf = entry.lab_result.imaging_result.imageData.name.lower().endswith(".pdf")
+            return render(request, "accounts/labImageView.html", {"entry": entry, "audit_log": audit_log, "is_pdf": is_pdf})
         elif entry.lab_result.labType == "text":
             return render(request, "accounts/labTextView.html", {"entry": entry, "audit_log": audit_log})
     else:
         return redirect("/medical-history/")
 
 
-@login_required
+@patient_required
 def settingsPatient(request):
     user = request.user
+    expire_stale_consents(patient=user.patient)
+    consentList = Consent.objects.filter(patient=user.patient).select_related("provider__user")
 
-    if Patient.objects.filter(user=user):
-        consentList = Consent.objects.filter(patient=user.patient).select_related("provider__user")
+    # all providers 
+    q = request.GET.get("q", "").strip()
+    providersList = Provider.objects.exclude(pk__in=consentList.values("provider")).select_related("user").prefetch_related("specialties")
+    if q:
+        providersList = providersList.filter(
+            Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(type__icontains=q)
+            | Q(licenceNo__icontains=q)
+            | Q(specialties__specialty__icontains=q)
+        ).distinct()
+    return render(request, "accounts/settings.html", {"user": user, "consent": consentList, "providers": providersList, "query": q})
 
-        # all providers 
-        providersList = Provider.objects.exclude(pk__in=consentList.values("provider"))         
-        return render(request, "accounts/settings.html", {"user": user, "consent": consentList, "providers": providersList})
+
+@patient_required
+def providerDirectory(request):
+    """Allow patients to search all registered providers by name, type, licence, or specialty."""
+    q = request.GET.get("q", "").strip()
+    providers = Provider.objects.select_related("user").prefetch_related("specialties")
+    if q:
+        providers = providers.filter(
+            Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(type__icontains=q)
+            | Q(licenceNo__icontains=q)
+            | Q(specialties__specialty__icontains=q)
+        ).distinct()
+
+    active_provider_ids = set(
+        get_active_consents(patient=request.user.patient).values_list("provider_id", flat=True)
+    )
+    return render(
+        request,
+        "accounts/providerDirectory.html",
+        {
+            "providers": providers,
+            "query": q,
+            "active_provider_ids": active_provider_ids,
+        },
+    )
 
 
-@login_required
+@patient_required
 @transaction.atomic
 def editPatientProfile(request):
     user = request.user
@@ -105,30 +212,36 @@ def editPatientProfile(request):
     else:
         patientForm = PatientForm(instance=patient)
         userForm = UserForm(instance=user)
-        return render(request, "accounts/patientForm.html", {"patientForm": patientForm, "userForm": userForm})
+    return render(request, "accounts/patientForm.html", {"patientForm": patientForm, "userForm": userForm})
 
 # provider functions
-@login_required
+@provider_required
 def viewPatients(request):
     """View entire list of patients"""
     provider = request.user.provider
-    today = timezone.localdate()
+    q = request.GET.get("q", "").strip()
+    patientList = get_active_consents(provider=provider).select_related("patient__user")
+    if q:
+        patientList = patientList.filter(
+            Q(patient__healthcareNumber__icontains=q)
+            | Q(patient__user__first_name__icontains=q)
+            | Q(patient__user__last_name__icontains=q)
+            | Q(patient__user__email__icontains=q)
+        )
+    return render(request, "accounts/patientList.html", {"provider": provider, "patientList": patientList, "query": q})
 
-    patientList = Consent.objects.filter(provider=provider, status="active", startDate__lte=today).filter(Q(endDate__isnull=True) | Q(endDate__gte=today)).select_related("patient__user")
-    return render(request, "accounts/patientList.html", {"provider": provider, "patientList": patientList})
-
-@login_required
+@active_consent_required
 def viewPatient(request, pk):
     """View one patient profile"""
     patient = get_object_or_404(Patient, pk=pk)
     return render(request, "accounts/patientView.html", {"patient": patient})
 
-@login_required
+@provider_required
 def settingsProvider(request):
     user = request.user
     return render(request, "accounts/settings-provider.html", {"user": user})
 
-@login_required
+@provider_required
 @transaction.atomic
 def editProviderProfile(request):
     user = request.user
@@ -145,9 +258,9 @@ def editProviderProfile(request):
     else:
         providerForm = ProviderForm(instance=provider)
         userForm = UserForm(instance=user)
-        return render(request, "accounts/providerForm.html", {"providerForm": ProviderForm, "userForm": userForm})
+    return render(request, "accounts/providerForm.html", {"providerForm": providerForm, "userForm": userForm})
     
-@login_required
+@active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
 def medicalEntryProvider(request, pk):
     entry = get_object_or_404(MedicalHistoryEntry, pk=pk)
     entryType = entry.entryType
@@ -162,14 +275,15 @@ def medicalEntryProvider(request, pk):
         return render(request, "accounts/providerMedicationView.html", {"entry": entry, "audit_log": audit_log})
     elif entryType == "labResult":
         if entry.lab_result.labType == "imaging":
-            return render(request, "accounts/providerLabImageView.html", {"entry": entry, "audit_log": audit_log})
+            is_pdf = entry.lab_result.imaging_result.imageData.name.lower().endswith(".pdf")
+            return render(request, "accounts/providerLabImageView.html", {"entry": entry, "audit_log": audit_log, "is_pdf": is_pdf})
         elif entry.lab_result.labType == "text":
             return render(request, "accounts/providerLabTextView.html", {"entry": entry, "audit_log": audit_log})
     else:
         return redirect("/medical-history/")
 
 # CRUD for Emergency Contacts
-@login_required
+@patient_required
 def addContact(request):
     if request.method == "POST":
         form = EmergencyContactForm(request.POST)
@@ -183,7 +297,7 @@ def addContact(request):
         form = EmergencyContactForm()
     return render(request, "accounts/emergencyContactForm.html", {"form": form})
 
-@login_required
+@patient_required
 def editContact(request, pk):
     contact = get_object_or_404(EmergencyContact, pk=pk, patient=request.user.patient)
 
@@ -198,7 +312,7 @@ def editContact(request, pk):
     return render(request, "accounts/emergencyContactForm.html", {"form": form})
 
 
-@login_required
+@patient_required
 def deleteContact(request, pk):
     contact = get_object_or_404(EmergencyContact, pk=pk, patient=request.user.patient)
 
@@ -210,7 +324,7 @@ def deleteContact(request, pk):
 
 
 # CRUD for allergy
-@login_required
+@patient_required
 def addAllergy(request):
     if request.method == "POST":
         form = AllergyForm(request.POST)
@@ -225,7 +339,7 @@ def addAllergy(request):
     return render(request, "accounts/allergyForm.html", {"form": form})
 
 
-@login_required
+@patient_required
 def editAllergy(request, pk):
     allergy = get_object_or_404(Allergy, pk=pk, patient=request.user.patient)
 
@@ -240,7 +354,7 @@ def editAllergy(request, pk):
     return render(request, "accounts/allergyForm.html", {"form": form})
 
 
-@login_required
+@patient_required
 def deleteAllergy(request, pk):
     allergy = get_object_or_404(Allergy, pk=pk, patient=request.user.patient)
 
@@ -252,7 +366,7 @@ def deleteAllergy(request, pk):
 
 
 # CRUD for Insurance
-@login_required
+@patient_required
 def addInsurance(request):
     if request.method == "POST":
         form = InsuranceForm(request.POST)
@@ -266,7 +380,7 @@ def addInsurance(request):
         form = InsuranceForm()
     return render(request, "accounts/insuranceForm.html", {"form": form})
 
-@login_required
+@patient_required
 def editInsurance(request, pk):
     insurance = get_object_or_404(Insurance, pk=pk, patient=request.user.patient)
 
@@ -281,7 +395,7 @@ def editInsurance(request, pk):
     return render(request, "accounts/insuranceForm.html", {"form": form})
 
 
-@login_required
+@patient_required
 def deleteInsurance(request, pk):
     insurance = get_object_or_404(Insurance, pk=pk, patient=request.user.patient)
 
@@ -293,7 +407,7 @@ def deleteInsurance(request, pk):
 
 
 # consent CRUD
-@login_required
+@patient_required
 def grantConsent(request, pk):
     patient = request.user.patient
     provider = get_object_or_404(Provider, pk=pk)
@@ -303,7 +417,7 @@ def grantConsent(request, pk):
     return redirect("/settings/")
 
     
-@login_required
+@patient_required
 def editConsent(request, pk):
     consent = get_object_or_404(Consent, pk=pk, patient=request.user.patient)
 
@@ -317,7 +431,7 @@ def editConsent(request, pk):
         form = ConsentForm(instance=consent)
     return render(request, "accounts/consentForm.html", {"form": form})
 
-@login_required
+@patient_required
 def revokeConsent(request, pk):
     consent = get_object_or_404(Consent, pk=pk, patient=request.user.patient)
 
@@ -329,7 +443,7 @@ def revokeConsent(request, pk):
         return render(request, "accounts/confirmRevoke.html", {"provider": consent.provider})
 
 # CRUD for Provider Specialty
-@login_required
+@provider_required
 def addSpecialty(request):
     if request.method == "POST":
         form = ProviderSpecialtyForm(request.POST)
@@ -343,7 +457,7 @@ def addSpecialty(request):
         form = ProviderSpecialtyForm()
     return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
 
-@login_required
+@provider_required
 def editSpecialty(request, pk):
     specialty = get_object_or_404(ProviderSpecialty, pk=pk, provider=request.user.provider)
 
@@ -357,7 +471,7 @@ def editSpecialty(request, pk):
         form = ProviderSpecialtyForm(instance=specialty)
     return render(request, "accounts/providerSpecialtyForm.html", {"form": form})
 
-@login_required
+@provider_required
 def deleteSpecialty(request, pk):
     specialty = get_object_or_404(ProviderSpecialty, pk=pk, provider=request.user.provider)
 
@@ -369,7 +483,7 @@ def deleteSpecialty(request, pk):
 
 
 # clinical note CRUD
-@login_required
+@active_consent_required
 @transaction.atomic
 def addClinicalNote(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
@@ -406,7 +520,7 @@ def addClinicalNote(request, pk):
     return render(request, "accounts/providerClinicalNoteForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "patient": patient})
 
 
-@login_required
+@active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
 @transaction.atomic
 def editClinicalNote(request, pk):
     
@@ -437,7 +551,7 @@ def editClinicalNote(request, pk):
     return render(request, "accounts/providerClinicalNoteForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "note": note})
 
 # CRUD for Diagnosis
-@login_required
+@active_consent_required
 @transaction.atomic
 def addDiagnosis(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
@@ -474,7 +588,7 @@ def addDiagnosis(request, pk):
     return render(request, "accounts/providerDiagnosisForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "patient": patient})
 
 
-@login_required
+@active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
 @transaction.atomic
 def editDiagnosis(request, pk):
     
@@ -505,7 +619,7 @@ def editDiagnosis(request, pk):
     return render(request, "accounts/providerDiagnosisForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "diagnosis": diagnosis})
 
 # CRUD for Diagnosis
-@login_required
+@active_consent_required
 @transaction.atomic
 def addMedication(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
@@ -542,7 +656,7 @@ def addMedication(request, pk):
     return render(request, "accounts/providerMedicationForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "patient": patient})
 
 
-@login_required
+@active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
 @transaction.atomic
 def editMedication(request, pk):
     
@@ -573,8 +687,7 @@ def editMedication(request, pk):
     return render(request, "accounts/providerMedicationForm.html", {"form": form, "medicalForm": medicalForm, "writesToForm": writesToForm, "medication": medication})
 
 # CRUD for Lab Results
-@login_required
-@transaction.atomic
+@active_consent_required
 def addImaging(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
     if request.method == "POST":
@@ -584,29 +697,14 @@ def addImaging(request, pk):
         writesToForm = WritesToForm(request.POST)
 
         if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid() and imageForm.is_valid():
-            lab = form.save(commit=False)
-            medicalEntry = medicalForm.save(commit=False)
-            image = imageForm.save(commit=False)
-
-            lab.medicalHistoryEntry = medicalEntry
-
-            medicalEntry.patient_id = pk
-            medicalEntry.entryType = "labResult"
-            medicalEntry.save()
-
-            lab.labType = "imaging"
-            lab.save()
-
-            image.labResult = lab
-            image.save()
-
-            writes = writesToForm.save(commit=False)
-            writes.provider = request.user.provider
-            writes.medicalHistory = medicalEntry
-            writes.save()
-
-            log = AccessTo.objects.create(medicalHistory=lab.medicalHistoryEntry, provider=request.user.provider)
-
+            create_imaging_entry(
+                patient=patient,
+                provider=request.user.provider,
+                medical_entry=medicalForm.save(commit=False),
+                lab_result=form.save(commit=False),
+                imaging=imageForm.save(commit=False),
+                writes_to=writesToForm.save(commit=False),
+            )
             return redirect("accounts:viewPatient", pk=pk)
     else:
         form = LabResultForm()
@@ -616,8 +714,7 @@ def addImaging(request, pk):
     
     return render(request, "accounts/providerImagingForm.html", {"form": form, "imageForm": imageForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "patient": patient})
 
-@login_required
-@transaction.atomic
+@active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
 def editImaging(request, pk):
     
     image = get_object_or_404(Imaging, pk=pk)
@@ -629,17 +726,13 @@ def editImaging(request, pk):
         writesToForm = WritesToForm(request.POST)
 
         if form.is_valid() and medicalForm.is_valid() and writesToForm.is_valid() and imageForm.is_valid():
-            form.save()
-            imageForm.save()
-            medicalForm.save()
-
-            writes = writesToForm.save(commit=False)
-            writes.provider = request.user.provider
-            writes.medicalHistory = image.labResult.medicalHistoryEntry
-            writes.save()
-
-            log = AccessTo.objects.create(medicalHistory=image.labResult.medicalHistoryEntry, provider=request.user.provider)
-
+            update_imaging_entry(
+                provider=request.user.provider,
+                medical_form=medicalForm,
+                lab_form=form,
+                imaging_form=imageForm,
+                writes_to=writesToForm.save(commit=False),
+            )
             return redirect("accounts:medicalEntryProvider", pk=image.labResult.pk)
     else:
         form = LabResultForm(instance=image.labResult)
@@ -651,6 +744,36 @@ def editImaging(request, pk):
 
 
 @login_required
+def openImagingFile(request, pk):
+    """Stream an imaging attachment inline only to its owning patient or consented provider."""
+    imaging = get_object_or_404(
+        Imaging.objects.select_related("labResult__medicalHistoryEntry__patient"),
+        pk=pk,
+    )
+    entry = imaging.labResult.medicalHistoryEntry
+
+    is_owning_patient = hasattr(request.user, "patient") and entry.patient_id == request.user.patient.pk
+    is_consented_provider = hasattr(request.user, "provider") and has_active_consent(
+        request.user.provider,
+        entry.patient,
+    )
+    if not (is_owning_patient or is_consented_provider):
+        return HttpResponseForbidden("You do not have permission to open this imaging file.")
+
+    if not imaging.imageData or not imaging.imageData.storage.exists(imaging.imageData.name):
+        raise Http404("Imaging file not found.")
+
+    with imaging.imageData.open("rb") as imaging_file:
+        response = HttpResponse(
+            imaging_file.read(),
+            content_type=get_imaging_content_type(imaging),
+        )
+    filename = os.path.basename(imaging.imageData.name)
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
+    return response
+
+
+@active_consent_required
 @transaction.atomic
 def addLabText(request, pk):
     patient = get_object_or_404(Patient, pk=pk)
@@ -694,7 +817,7 @@ def addLabText(request, pk):
     return render(request, "accounts/providerLabTextForm.html", {"form": form, "textForm": textForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "patient": patient})
 
 
-@login_required
+@active_consent_required(patient_resolver=resolve_patient_from_entry_pk)
 @transaction.atomic
 def editLabText(request, pk):
     
@@ -726,5 +849,155 @@ def editLabText(request, pk):
         writesToForm = WritesToForm()
     
     return render(request, "accounts/providerLabTextForm.html", {"form": form, "textForm": textForm, "medicalForm": medicalForm, "writesToForm": writesToForm, "text": text})
+
+
+@provider_required
+def searchPatients(request):
+    """Allow providers to search patients by PHN, name, or email and see consent status."""
+    q = request.GET.get("q", "").strip()
+    patients = Patient.objects.select_related("user").order_by("user__last_name", "user__first_name")
+    if q:
+        patients = patients.filter(
+            Q(healthcareNumber__icontains=q)
+            | Q(user__first_name__icontains=q)
+            | Q(user__last_name__icontains=q)
+            | Q(user__email__icontains=q)
+        )
+    consented_patient_ids = set(
+        get_active_consents(provider=request.user.provider).values_list("patient_id", flat=True)
+    )
+    return render(
+        request,
+        "accounts/providerPatientSearch.html",
+        {
+            "patients": patients,
+            "query": q,
+            "consented_patient_ids": consented_patient_ids,
+        },
+    )
+
+
+@provider_required
+def requestConsent(request, pk):
+    """Allow a provider to email a consent request to a patient."""
+    patient = get_object_or_404(Patient.objects.select_related("user"), pk=pk)
+    if request.method == "POST":
+        form = ConsentRequestForm(request.POST)
+        if form.is_valid():
+            sent, feedback = create_consent_request(
+                provider=request.user.provider,
+                patient=patient,
+                reason=form.cleaned_data["reason"],
+                requested_end_date=form.cleaned_data.get("requested_end_date"),
+            )
+            if sent:
+                messages.success(request, feedback)
+            else:
+                messages.info(request, feedback)
+            return redirect("accounts:searchPatients")
+    else:
+        form = ConsentRequestForm()
+
+    return render(
+        request,
+        "accounts/providerConsentRequestForm.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@active_consent_required
+def requestReferral(request, pk):
+    """Allow a consented provider to submit a referral request for a patient."""
+    patient = get_object_or_404(Patient.objects.select_related("user"), pk=pk)
+    if request.method == "POST":
+        form = ReferralRequestForm(request.POST)
+        if form.is_valid():
+            create_referral_request(
+                patient=patient,
+                provider=request.user.provider,
+                referred_provider=form.cleaned_data["referred_provider"],
+                specialty=form.cleaned_data["specialty"],
+                urgency=form.cleaned_data["urgency"],
+                reason=form.cleaned_data["reason"],
+            )
+            return redirect("accounts:viewPatient", pk=pk)
+    else:
+        form = ReferralRequestForm()
+
+    return render(
+        request,
+        "accounts/providerReferralForm.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@active_consent_required
+def providerAddAllergy(request, pk):
+    """Allow a consented provider to add a patient allergy with audit logging."""
+    patient = get_object_or_404(Patient, pk=pk)
+    if request.method == "POST":
+        form = AllergyForm(request.POST)
+        if form.is_valid():
+            try:
+                add_patient_allergy(
+                    patient=patient,
+                    provider=request.user.provider,
+                    allergen=form.cleaned_data["allergen"],
+                    severity=form.cleaned_data["severity"],
+                )
+                return redirect("accounts:viewPatient", pk=pk)
+            except IntegrityError:
+                form.add_error("allergen", "This allergy is already recorded for this patient.")
+    else:
+        form = AllergyForm()
+
+    return render(
+        request,
+        "accounts/providerAllergyForm.html",
+        {"form": form, "patient": patient},
+    )
+
+
+@active_consent_required(patient_resolver=resolve_patient_from_allergy_pk)
+def providerEditAllergy(request, pk):
+    """Allow a consented provider to edit a patient allergy with audit logging."""
+    allergy = get_object_or_404(Allergy.objects.select_related("patient"), pk=pk)
+    if request.method == "POST":
+        form = AllergyForm(request.POST, instance=allergy)
+        if form.is_valid():
+            try:
+                update_patient_allergy(
+                    allergy=allergy,
+                    provider=request.user.provider,
+                    allergen=form.cleaned_data["allergen"],
+                    severity=form.cleaned_data["severity"],
+                )
+                return redirect("accounts:viewPatient", pk=allergy.patient_id)
+            except IntegrityError:
+                form.add_error("allergen", "This allergy is already recorded for this patient.")
+    else:
+        form = AllergyForm(instance=allergy)
+
+    return render(
+        request,
+        "accounts/providerAllergyForm.html",
+        {"form": form, "patient": allergy.patient, "allergy": allergy},
+    )
+
+
+@active_consent_required(patient_resolver=resolve_patient_from_allergy_pk)
+def providerDeleteAllergy(request, pk):
+    """Allow a consented provider to delete a patient allergy with audit logging."""
+    allergy = get_object_or_404(Allergy.objects.select_related("patient"), pk=pk)
+    patient_id = allergy.patient_id
+    if request.method == "POST":
+        delete_patient_allergy(allergy=allergy, provider=request.user.provider)
+        return redirect("accounts:viewPatient", pk=patient_id)
+
+    return render(
+        request,
+        "accounts/providerConfirmDeleteAllergy.html",
+        {"allergy": allergy, "patient": allergy.patient},
+    )
 
 

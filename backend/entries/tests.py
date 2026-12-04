@@ -1,9 +1,11 @@
-from datetime import date
+from datetime import date, timedelta
 
+from django.core import mail
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from accounts.models import Patient, Provider, User
+from accounts.models import Allergy, Patient, Provider, User
 from .models import (
     AccessTo,
     ClinicalNote,
@@ -15,6 +17,17 @@ from .models import (
     MedicationHistory,
     TextResult,
     WritesTo,
+)
+from .services import (
+    add_patient_allergy,
+    create_consent_request,
+    create_referral_request,
+    delete_patient_allergy,
+    expire_stale_consents,
+    get_active_consents,
+    get_imaging_content_type,
+    has_active_consent,
+    update_patient_allergy,
 )
 
 
@@ -270,3 +283,320 @@ class EntryConstraintTests(TestCase):
         self.assertFalse(AccessTo.objects.filter(pk=access.pk).exists())
         self.assertFalse(WritesTo.objects.filter(pk=write.pk).exists())
         self.assertFalse(Provider.objects.filter(pk=provider_id).exists())
+
+
+class ConsentServiceTests(TestCase):
+    """Verify automatic DB-level consent expiration and active-consent evaluation."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="consent-patient",
+            email="consent-patient@example.test",
+            password="test-password",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="223456789",
+            dob=date(1990, 1, 1),
+        )
+        self.provider_user = User.objects.create_user(
+            username="consent-provider",
+            email="consent-provider@example.test",
+            password="test-password",
+        )
+        self.provider = Provider.objects.create(
+            user=self.provider_user,
+            type="Physician",
+            licenceNo="LIC-CONSENT-1",
+        )
+
+    def test_expire_stale_consents_updates_only_overdue_active_rows(self):
+        overdue = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        open_ended = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=5),
+            endDate=None,
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        current = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=5),
+            endDate=self.today,
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        revoked = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=2),
+            status=Consent.Status.REVOKED,
+            confirmationMethod="Online",
+        )
+
+        updated = expire_stale_consents(patient=self.patient, today=self.today)
+
+        self.assertEqual(updated, 1)
+        overdue.refresh_from_db()
+        open_ended.refresh_from_db()
+        current.refresh_from_db()
+        revoked.refresh_from_db()
+        self.assertEqual(overdue.status, Consent.Status.EXPIRED)
+        self.assertEqual(open_ended.status, Consent.Status.ACTIVE)
+        self.assertEqual(current.status, Consent.Status.ACTIVE)
+        self.assertEqual(revoked.status, Consent.Status.REVOKED)
+
+    def test_has_active_consent_respects_dates_revocation_and_auto_expiry(self):
+        overdue = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.assertFalse(has_active_consent(self.provider, self.patient, today=self.today))
+        overdue.refresh_from_db()
+        self.assertEqual(overdue.status, Consent.Status.EXPIRED)
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today + timedelta(days=1),
+            endDate=self.today + timedelta(days=10),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.assertFalse(has_active_consent(self.provider, self.patient, today=self.today))
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=1),
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.REVOKED,
+            confirmationMethod="Online",
+        )
+        self.assertFalse(has_active_consent(self.provider, self.patient, today=self.today))
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        self.assertTrue(has_active_consent(self.provider, self.patient, today=self.today))
+
+    def test_get_active_consents_auto_expires_and_filters_by_scope(self):
+        overdue = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=10),
+            endDate=self.today - timedelta(days=1),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today + timedelta(days=1),
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today - timedelta(days=2),
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.REVOKED,
+            confirmationMethod="Online",
+        )
+        valid = Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            endDate=self.today + timedelta(days=5),
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+
+        provider_consents = list(get_active_consents(provider=self.provider, today=self.today))
+        patient_consents = list(get_active_consents(patient=self.patient, today=self.today))
+
+        self.assertEqual(provider_consents, [valid])
+        self.assertEqual(patient_consents, [valid])
+        overdue.refresh_from_db()
+        self.assertEqual(overdue.status, Consent.Status.EXPIRED)
+
+
+class ProviderWorkflowServiceTests(TestCase):
+    """Verify consent requests, referral requests, and audited allergy services."""
+
+    def setUp(self):
+        self.today = timezone.localdate()
+        self.patient_user = User.objects.create_user(
+            username="svc-patient",
+            email="svc-patient@example.test",
+            password="test-password",
+        )
+        self.patient = Patient.objects.create(
+            user=self.patient_user,
+            healthcareNumber="823456789",
+            dob=date(1992, 7, 7),
+        )
+        self.provider_user = User.objects.create_user(
+            username="svc-provider",
+            email="svc-provider@example.test",
+            password="test-password",
+        )
+        self.provider = Provider.objects.create(
+            user=self.provider_user,
+            type="Physician",
+            licenceNo="LIC-SVC-1",
+        )
+        self.specialist_user = User.objects.create_user(
+            username="svc-specialist",
+            email="svc-specialist@example.test",
+            password="test-password",
+        )
+        self.specialist = Provider.objects.create(
+            user=self.specialist_user,
+            type="Specialist",
+            licenceNo="LIC-SVC-2",
+        )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_create_consent_request_sends_email_and_skips_if_active(self):
+        sent, _ = create_consent_request(
+            provider=self.provider,
+            patient=self.patient,
+            reason="Need to review lab history",
+            requested_end_date=self.today + timedelta(days=30),
+        )
+        self.assertTrue(sent)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.patient_user.email])
+
+        Consent.objects.create(
+            patient=self.patient,
+            provider=self.provider,
+            startDate=self.today,
+            status=Consent.Status.ACTIVE,
+            confirmationMethod="Online",
+        )
+        sent_again, _ = create_consent_request(
+            provider=self.provider,
+            patient=self.patient,
+            reason="Duplicate",
+        )
+        self.assertFalse(sent_again)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_create_referral_request_and_allergy_crud_audit_trail(self):
+        entry = create_referral_request(
+            patient=self.patient,
+            provider=self.provider,
+            referred_provider=self.specialist,
+            specialty="Cardiology",
+            urgency="urgent",
+            reason="Persistent palpitations",
+        )
+        self.assertEqual(entry.entryType, MedicalHistoryEntry.EntryType.CLINICALNOTE)
+        self.assertEqual(entry.clinical_note.noteType, "Referral Request")
+        self.assertTrue(WritesTo.objects.filter(medicalHistory=entry, provider=self.provider).exists())
+        self.assertTrue(AccessTo.objects.filter(medicalHistory=entry, provider=self.provider).exists())
+
+        allergy = add_patient_allergy(
+            patient=self.patient,
+            provider=self.provider,
+            allergen="Penicillin",
+            severity="Severe",
+        )
+        self.assertEqual(Allergy.objects.count(), 1)
+        self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Penicillin").exists())
+
+        update_patient_allergy(
+            allergy=allergy,
+            provider=self.provider,
+            allergen="Amoxicillin",
+            severity="Moderate",
+        )
+        allergy.refresh_from_db()
+        self.assertEqual(allergy.allergen, "Amoxicillin")
+        self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Amoxicillin").exists())
+
+        delete_patient_allergy(allergy=allergy, provider=self.provider)
+        self.assertEqual(Allergy.objects.count(), 0)
+        self.assertTrue(WritesTo.objects.filter(provider=self.provider, changesMade__icontains="Deleted allergy").exists())
+
+    def test_get_imaging_content_type_maps_supported_extensions(self):
+        entry = MedicalHistoryEntry.objects.create(
+            patient=self.patient,
+            title="Imaging CT",
+            entryType=MedicalHistoryEntry.EntryType.LABRESULT,
+        )
+        lab = LabResult.objects.create(
+            medicalHistoryEntry=entry,
+            testDate=self.today,
+            testName="CT",
+            labType=LabResult.LabType.IMAGING,
+        )
+        cases = [
+            ("scan.pdf", "application/pdf"),
+            ("scan.png", "image/png"),
+            ("scan.jpg", "image/jpeg"),
+            ("scan.JPEG", "image/jpeg"),
+            ("scan.bin", "application/octet-stream"),
+        ]
+        for filename, expected_mime in cases:
+            imaging = Imaging(labResult=lab, imageData=filename)
+            self.assertEqual(get_imaging_content_type(imaging), expected_mime)
+
+    def test_allergy_crud_services_each_create_writes_to_and_access_to_audits(self):
+        initial_writes = WritesTo.objects.count()
+        initial_access = AccessTo.objects.count()
+
+        allergy = add_patient_allergy(
+            patient=self.patient,
+            provider=self.provider,
+            allergen="Latex",
+            severity="High",
+        )
+        self.assertEqual(WritesTo.objects.count(), initial_writes + 1)
+        self.assertEqual(AccessTo.objects.count(), initial_access + 1)
+
+        update_patient_allergy(
+            allergy=allergy,
+            provider=self.provider,
+            allergen="Natural Rubber Latex",
+            severity="Severe",
+        )
+        self.assertEqual(WritesTo.objects.count(), initial_writes + 2)
+        self.assertEqual(AccessTo.objects.count(), initial_access + 2)
+
+        delete_patient_allergy(allergy=allergy, provider=self.provider)
+        self.assertEqual(WritesTo.objects.count(), initial_writes + 3)
+        self.assertEqual(AccessTo.objects.count(), initial_access + 3)
+        self.assertEqual(
+            ClinicalNote.objects.filter(
+                medicalHistoryEntry__patient=self.patient,
+                noteType="Allergy Update",
+            ).count(),
+            3,
+        )
+
+

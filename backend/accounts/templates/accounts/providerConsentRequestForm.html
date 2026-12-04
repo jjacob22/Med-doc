@@ -1,0 +1,13 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+<section>
+    <h2>Request Consent for {{ patient.user }}</h2>
+    <form method="POST">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Send Request</button>
+        <a href="{% url 'accounts:searchPatients' %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}
