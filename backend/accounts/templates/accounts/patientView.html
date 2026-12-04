@@ -42,14 +42,22 @@
                 <tr>
                     <th>Allergen</th>
                     <th>Severity</th>
+                    <th>Actions</th>
+                    <th></th>
                 </tr>
                 {% for allergy in patient.allergens.all %}
                 <tr> 
                     <td>{{ allergy.allergen }} </td>
                     <td>{{ allergy.severity }}</td>
+                    <td><a href="{% url 'accounts:providerEditAllergy' allergy.pk %}">Edit</a>
+                    </td>
+                    <td>
+                        <a href="{% url 'accounts:providerDeleteAllergy' allergy.pk %}">Delete</a>
+                    </td>
                 </tr>
                 {% endfor %}
             </table>
+            <a href="{% url 'accounts:providerAddAllergy' patient.pk %}">Add Allergy</a>
         </section>
 
         <section>
