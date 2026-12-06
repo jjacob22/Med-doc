@@ -27,6 +27,17 @@
 
         <section style="border: 2px solid black; place-items: center">
             <h2>Works At: </h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px;">
+                <tr>
+                    <th>Name</th>
+                    <th>Phone Number</th>
+                </tr>
+            {% for o in provider.workplaces.all %}
+            <tr>
+                <td> <a href="{% url 'accounts:viewOrganization' o.organization.pk %}"> {{ o.organization }}</a> </td>
+                <td>{{ o.organization.phoneNumber }}</td>
+            </tr>
+            {% endfor %}
         </section>
     </div>
 {% endblock %}

@@ -1015,7 +1015,7 @@ def viewOrganization(request, pk):
 def viewOrganizations(request):
     organizations = Organization.objects.all()
 
-    return render(request, "accounts/organizationsView.html", {
+    return render(request, "accounts/organizationList.html", {
         "organizations": organizations
     })
 
