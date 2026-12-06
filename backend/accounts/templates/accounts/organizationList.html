@@ -1,0 +1,26 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <div style="padding: 20px; width: 100%; ">
+        <a href="{% url 'accounts:searchPatients' %}">View All Patients Here</a>
+        <section>
+            <h2>List of Patients</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                <tr>
+                    <th>Name</th>
+                    <th>Phone Number</th>
+                    <th>Active Members</th>
+                    <th>Active Locations</th>
+                </tr>
+                {% for o in organization %}
+                    <tr>
+                        <th> <a href="{% url 'accounts:viewPatient' %}"> {{o.orgName}}</a> </th>
+                        <th> {{o.phoneNumber}}</th>
+                        <th> {{o.employees|length}} </th>
+                        <th> {{o.addresses|length}} </th>
+                    </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}

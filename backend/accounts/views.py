@@ -7,7 +7,10 @@ from django.contrib.auth.forms import UserCreationForm
 from django.utils import timezone
 from django.db import IntegrityError, transaction
 from django.db.models import Q
+from django.db import transaction
 from django.contrib.auth.decorators import login_required
+
+from organizations.models import Organization
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
 from .permissions import (
     active_consent_required,
@@ -1000,4 +1003,19 @@ def providerDeleteAllergy(request, pk):
         {"allergy": allergy, "patient": allergy.patient},
     )
 
+@login_required
+def viewOrganization(request, pk):
+    organization = get_object_or_404(Organization, pk=pk)
+
+    return render(request, "accounts/organizationView.html", {
+        "organization": organization
+    })
+
+@login_required
+def viewOrganizations(request):
+    organizations = Organization.objects.all()
+
+    return render(request, "accounts/organizationsView.html", {
+        "organizations": organizations
+    })
 

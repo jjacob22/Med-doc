@@ -79,4 +79,8 @@ urlpatterns = [
     path("view-patient/<int:pk>/add-allergy/", views.providerAddAllergy, name="providerAddAllergy"),
     path("view-patient/allergy/<int:pk>/edit/", views.providerEditAllergy, name="providerEditAllergy"),
     path("view-patient/allergy/<int:pk>/delete/", views.providerDeleteAllergy, name="providerDeleteAllergy"),
+
+    # organization pages
+    path("view-organizations/", views.viewOrganizations, name="viewOrganizations"),
+    path("view-organization/<int:pk>/", views.viewOrganization, name="viewOrganization"),
 ]

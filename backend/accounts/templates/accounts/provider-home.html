@@ -36,7 +36,19 @@
         </section>
 
         <section>
-            <h2>Organzation</h2>
+            <h2>Organization</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px;">
+                <tr>
+                    <th>Organzation</th>
+                    <th>Actions</th>
+                </tr>
+            {% for o in user.provider.workplaces.all %}
+            <tr>
+                <td> <a href="{% url 'accounts:viewOrganization' o.organization.pk %}"> {{ o.organization }}</a> </td>
+                <td>Request Removal?</td>
+            </tr>
+            {% endfor %}
+
         </section>
     </div>
 {% endblock %}

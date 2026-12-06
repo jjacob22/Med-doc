@@ -1,0 +1,41 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <a href="javascript:window.history.back();" class="back-button">Back</a>
+    <div style="width: 400px; display: grid; padding:20px;">
+        <h1>{{ organization.orgName }} Profile</h1>
+
+        <section style="border: 2px solid black; place-items: center">
+            <h2>Phone Number: {{ organization.phoneNumber }}</h2>
+        </section>
+        
+        <section>
+            <h2>Employees</h2>
+                <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                    <tr>
+                        <th>Name</th>
+                        <th>Phone Number</th>
+                        <th>Email</th>
+                    </tr>
+                    {% for e in organization.employees.all %}
+                    <tr> 
+                        <td>{{ e.provider.user.first_name }} {{ e.provider.user.middleInitial }} {{ e.provider.user.last_name }}</td>
+                        <td>{{ e.provider.user.phoneNumber }}</td>
+                        <td>{{ e.provider.user.email }}</td>
+                    </tr>
+                    {% endfor %}
+                </table>
+        </section>
+
+        <section>
+            <h2>Addresses</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height: 75px">
+                {% for a in organization.addresses.all %}
+                <tr> 
+                    <td>{{ a.address }} </td>
+                </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}
