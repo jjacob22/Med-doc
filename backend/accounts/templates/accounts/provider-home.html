@@ -44,7 +44,7 @@
                 </tr>
             {% for o in user.provider.workplaces.all %}
             <tr>
-                <td> <a href="{% url 'accounts:viewOrganization' o.organization.pk %}"> {{ o.organization }}</a> </td>
+                <td> <a href="{% url 'accounts:providerViewOrganization' o.organization.pk %}"> {{ o.organization }}</a> </td>
                 <td>Request Removal?</td>
             </tr>
             {% endfor %}

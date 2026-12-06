@@ -1019,3 +1019,18 @@ def viewOrganizations(request):
         "organizations": organizations
     })
 
+@login_required
+def providerViewOrganization(request, pk):
+    organization = get_object_or_404(Organization, pk=pk)
+
+    return render(request, "accounts/providerOrganizationView.html", {
+        "organization": organization
+    })
+
+@login_required
+def providerViewOrganizations(request):
+    organizations = Organization.objects.all()
+
+    return render(request, "accounts/providerOrganizationList.html", {
+        "organizations": organizations
+    })

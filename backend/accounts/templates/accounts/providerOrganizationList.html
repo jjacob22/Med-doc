@@ -1,0 +1,25 @@
+{% extends 'accounts/base-provider.html' %}
+
+{% block content %}
+    <div style="padding: 20px; width: 100%; ">
+        <section>
+            <h2>Organizations</h2>
+            <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
+                <tr>
+                    <th><h4>Name</h4></th>
+                    <th><h4>Phone Number</h4></th>
+                    <th><h4>Active Members</h4></th>
+                    <th><h4>Active Locations</h4></th>
+                </tr>
+                {% for o in organizations %}
+                    <tr>
+                        <th> <a href="{% url 'accounts:providerViewOrganization' o.pk %}"> {{ o.orgName }}</a> </th>
+                        <th> {{o.phoneNumber}}</th>
+                        <th> {{o.employees.count}} </th>
+                        <th> {{o.addresses.count}} </th>
+                    </tr>
+                {% endfor %}
+            </table>
+        </section>
+    </div>
+{% endblock %}

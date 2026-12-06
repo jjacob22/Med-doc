@@ -37,9 +37,11 @@ urlpatterns = [
     path("settings/<int:pk>/revoke-consent", views.revokeConsent, name="revokeConsent"),
     path("settings/<int:pk>/grant-consent", views.grantConsent, name="grantConsent"),
 
-    # view provider information
+    # view provider and organization information
     path("providers/", views.providerDirectory, name="providerDirectory"),
     path("provider/<int:pk>/", views.viewProvider, name="viewProvider"),
+    path("view-organizations/", views.viewOrganizations, name="viewOrganizations"),
+    path("view-organization/<int:pk>/", views.viewOrganization, name="viewOrganization"),
 
     # provider urls
     path("view-patients/", views.viewPatients, name="viewPatients"),
@@ -47,6 +49,8 @@ urlpatterns = [
     path("settings-provider/", views.settingsProvider, name="settingsProvider"),
     path("settings-provider/edit-profile", views.editProviderProfile, name="editProviderProfile"),
     path("provider/medical-history/<int:pk>/", views.medicalEntryProvider, name="medicalEntryProvider"),
+    path("provider-view-organizations/", views.providerViewOrganizations, name="providerViewOrganizations"),
+    path("provider-view-organization/<int:pk>/",views.providerViewOrganization,name="providerViewOrganization"),
 
     # specialties
     path("settings/add-specialty", views.addSpecialty, name="addSpecialty"),
@@ -80,7 +84,4 @@ urlpatterns = [
     path("view-patient/allergy/<int:pk>/edit/", views.providerEditAllergy, name="providerEditAllergy"),
     path("view-patient/allergy/<int:pk>/delete/", views.providerDeleteAllergy, name="providerDeleteAllergy"),
 
-    # organization pages
-    path("view-organizations/", views.viewOrganizations, name="viewOrganizations"),
-    path("view-organization/<int:pk>/", views.viewOrganization, name="viewOrganization"),
 ]
