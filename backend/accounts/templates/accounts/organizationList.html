@@ -4,6 +4,10 @@
     <div style="padding: 20px; width: 100%; ">
         <section>
             <h2>Organizations</h2>
+            <form method="get" style="margin-bottom: 12px;">
+                <input type="text" name="q" value="{{ query }}" placeholder="Search by PHN, name, or email...">
+                <button type="submit">Search</button>
+            </form>
             <table border="1px solid black" border-collapse="collapse" style="width:100%; height:75px">
                 <tr>
                     <th><h4>Name</h4></th>

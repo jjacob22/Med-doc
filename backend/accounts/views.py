@@ -1013,14 +1013,24 @@ def viewOrganization(request, pk):
 
 @login_required
 def viewOrganizations(request):
+    q = request.GET.get("q", "").strip()
     organizations = Organization.objects.all()
 
+    if q:
+        organizations = organizations.filter(
+            Q(orgName__icontains=q)
+            | Q(phoneNumber__icontains=q)
+            | Q(employees__provider__user__first_name__icontains=q)
+            | Q(employees__provider__user__last_name__icontains=q)
+        ).distinct()
     return render(request, "accounts/organizationList.html", {
-        "organizations": organizations
+        "organizations": organizations,
+        "query": q
     })
 
 @login_required
 def providerViewOrganization(request, pk):
+    """View specific Organization"""
     organization = get_object_or_404(Organization, pk=pk)
 
     return render(request, "accounts/providerOrganizationView.html", {
@@ -1029,8 +1039,18 @@ def providerViewOrganization(request, pk):
 
 @login_required
 def providerViewOrganizations(request):
+    """View entire list of Organizations"""
+    q = request.GET.get("q", "").strip()
     organizations = Organization.objects.all()
 
+    if q:
+        organizations = organizations.filter(
+            Q(orgName__icontains=q)
+            | Q(phoneNumber__icontains=q)
+            | Q(employees__provider__user__first_name__icontains=q)
+            | Q(employees__provider__user__last_name__icontains=q)
+        ).distinct()
     return render(request, "accounts/providerOrganizationList.html", {
-        "organizations": organizations
+        "organizations": organizations,
+        "query": q
     })
