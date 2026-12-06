@@ -53,6 +53,7 @@ urlpatterns = [
     #organizations
     path("provider-view-organizations/", views.providerViewOrganizations, name="providerViewOrganizations"),
     path("provider-view-organization/<int:pk>/",views.providerViewOrganization,name="providerViewOrganization"),
+    path("provider-view-organizations/<int:pk>/add/", views.addOrganization, name="addOrganization"),
     path("leave-organization/<int:pk>/",views.leaveOrganization,name="leaveOrganization"),
 
     # specialties

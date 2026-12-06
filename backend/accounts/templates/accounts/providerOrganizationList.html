@@ -14,6 +14,7 @@
                     <th><h4>Phone Number</h4></th>
                     <th><h4>Active Members</h4></th>
                     <th><h4>Active Locations</h4></th>
+                    <th>Action</th>
                 </tr>
                 {% for o in organizations %}
                     <tr>
@@ -21,6 +22,16 @@
                         <th> {{o.phoneNumber}}</th>
                         <th> {{o.employees.count}} </th>
                         <th> {{o.addresses.count}} </th>
+                        {% if o.pk not in myOrgs %}
+                        <th>
+                            <form method="post" action="{% url 'accounts:addOrganization' o.pk %}">
+                            {% csrf_token %}
+                            <button type="submit">Join</button>
+                            </form>
+                        </th>
+                        {% else %}
+                            <th>Already in the organization</th>
+                        {% endif %}
                     </tr>
                 {% endfor %}
             </table>

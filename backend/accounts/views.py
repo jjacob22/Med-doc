@@ -1042,6 +1042,8 @@ def providerViewOrganizations(request):
     """View entire list of Organizations"""
     q = request.GET.get("q", "").strip()
     organizations = Organization.objects.all()
+    provider = request.user.provider
+    myOrgs = WorksFor.objects.filter(provider=provider).values_list("organization_id", flat=True)
 
     if q:
         organizations = organizations.filter(
@@ -1052,9 +1054,11 @@ def providerViewOrganizations(request):
         ).distinct()
     return render(request, "accounts/providerOrganizationList.html", {
         "organizations": organizations,
-        "query": q
+        "query": q,
+        "myOrgs": myOrgs
     })
 
+@login_required
 @provider_required
 def leaveOrganization(request, pk):
     member = get_object_or_404(WorksFor, pk=pk, provider=request.user.provider)
@@ -1064,3 +1068,13 @@ def leaveOrganization(request, pk):
         return redirect("/")
     else:
         return render(request, "accounts/confirmDelete.html", {})
+
+@login_required
+@provider_required
+def addOrganization(request, pk):
+    if request.method == "POST":
+        provider = request.user.provider
+        organization = get_object_or_404(Organization, pk=pk)
+        WorksFor.objects.create(provider=provider, organization=organization)
+
+    return redirect("/provider-view-organizations/")
