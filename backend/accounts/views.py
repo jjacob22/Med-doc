@@ -10,7 +10,7 @@ from django.db.models import Q
 from django.db import transaction
 from django.contrib.auth.decorators import login_required
 
-from organizations.models import Organization
+from organizations.models import Organization, WorksFor
 from .models import User, Patient, Provider, EmergencyContact, Allergy, Insurance, ProviderSpecialty
 from .permissions import (
     active_consent_required,
@@ -1054,3 +1054,13 @@ def providerViewOrganizations(request):
         "organizations": organizations,
         "query": q
     })
+
+@provider_required
+def leaveOrganization(request, pk):
+    member = get_object_or_404(WorksFor, pk=pk, provider=request.user.provider)
+
+    if request.method == "POST":
+        member.delete()
+        return redirect("/")
+    else:
+        return render(request, "accounts/confirmDelete.html", {})

@@ -49,8 +49,11 @@ urlpatterns = [
     path("settings-provider/", views.settingsProvider, name="settingsProvider"),
     path("settings-provider/edit-profile", views.editProviderProfile, name="editProviderProfile"),
     path("provider/medical-history/<int:pk>/", views.medicalEntryProvider, name="medicalEntryProvider"),
+
+    #organizations
     path("provider-view-organizations/", views.providerViewOrganizations, name="providerViewOrganizations"),
     path("provider-view-organization/<int:pk>/",views.providerViewOrganization,name="providerViewOrganization"),
+    path("leave-organization/<int:pk>/",views.leaveOrganization,name="leaveOrganization"),
 
     # specialties
     path("settings/add-specialty", views.addSpecialty, name="addSpecialty"),
