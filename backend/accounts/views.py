@@ -7,7 +7,6 @@ from django.contrib.auth.forms import UserCreationForm
 from django.utils import timezone
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.db import transaction
 from django.contrib.auth.decorators import login_required
 
 from organizations.models import Organization, WorksFor
@@ -1003,7 +1002,7 @@ def providerDeleteAllergy(request, pk):
         {"allergy": allergy, "patient": allergy.patient},
     )
 
-@login_required
+@patient_required
 def viewOrganization(request, pk):
     organization = get_object_or_404(Organization, pk=pk)
 
@@ -1011,7 +1010,7 @@ def viewOrganization(request, pk):
         "organization": organization
     })
 
-@login_required
+@patient_required
 def viewOrganizations(request):
     q = request.GET.get("q", "").strip()
     organizations = Organization.objects.all()
@@ -1028,7 +1027,7 @@ def viewOrganizations(request):
         "query": q
     })
 
-@login_required
+@provider_required
 def providerViewOrganization(request, pk):
     """View specific Organization"""
     organization = get_object_or_404(Organization, pk=pk)
@@ -1037,7 +1036,7 @@ def providerViewOrganization(request, pk):
         "organization": organization
     })
 
-@login_required
+@provider_required
 def providerViewOrganizations(request):
     """View entire list of Organizations"""
     q = request.GET.get("q", "").strip()
